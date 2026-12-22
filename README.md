@@ -1,0 +1,36 @@
+# Finance
+
+A household finance app for the iPhone Home Screen. It reads and writes one Google Sheet that you own. There is no server and no build step: GitHub Pages serves these files as they are.
+
+**This repository is public. Never commit real figures, account details, the workbook link or an exported copy of the workbook.** `sample.js` holds a made-up household for the demo and the tests.
+
+First-time setup is in [SETUP.md](SETUP.md).
+
+## How it works
+
+| File | Job |
+|---|---|
+| `model.js` | Turns raw workbook ranges into balances, bills, forecast and budgets. No network. |
+| `sheets.js` | Google sign-in and every Sheets API call |
+| `app.js`, `app.css`, `icons.js`, `index.html` | The screens |
+| `store.js` | Storage on the phone: last copy of the data, unsent entries, the Google pass |
+| `sw.js` | Lets the app open offline |
+| `sample.js` | Made-up data in the workbook's layout |
+
+- The workbook is the master copy. Each sync reads it fresh, so edits made in the sheet always win.
+- Until "Save entries to the workbook" is on, the app asks Google for read-only access.
+- An entry waits 6 seconds (so Undo works), then goes in the first blank Ledger row, columns A to I only. The app reads the row back to check it.
+- The target row is saved on the phone before writing. If the reply is lost, the retry looks at that row first, so an entry isn't added twice. If the row holds something else, the app stops and asks.
+- Ledger rows are never deleted. "Zero it out" sets the amount to 0 and keeps the old amount in Notes.
+- The Google pass lasts about an hour and stays on the phone. The Face ID lock hides the screen; it doesn't encrypt the stored copy.
+- Every site under the same `github.io` address shares browser storage, so don't host code you don't trust there.
+
+## The workbook layout it expects
+
+The ranges are listed at the top of `model.js`. Inserting columns or moving rows in those tabs means updating them there.
+
+## Tests
+
+`npm test` (Node 22 or later, nothing to install). Run it before pushing: a push to `main` goes live.
+
+The Geist font is under the SIL Open Font License, in `fonts/LICENSE.txt`.

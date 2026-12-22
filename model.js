@@ -1,0 +1,218 @@
+// Turns raw workbook ranges into what the screens need. No network, no DOM.
+export const RANGES = {
+  asof: 'AsOf',
+  settings: 'Settings!A4:Y95',
+  accounts: 'Accounts!A6:E95',
+  ledger: 'Ledger!A6:I',
+  sched: 'Scheduled!A6:P105',
+  retired: 'PlanRefList',
+  cal: 'Calendar!A7:M1500',
+  hist: 'History!A6:R305',
+  blog: "'Budget Log'!A6:D605",
+  funds: 'Funds!A6:E18',
+  wants: 'Wants!A6:G60',
+  pol: 'Policies!A5:P40',
+  credit: "'Credit Log'!A2:C1000",
+};
+export const LEDGER_FIRST = 6, LEDGER_LAST = 30001, SCHED_FIRST = 6, SCHED_LAST = 105, BLOG_FIRST = 6, BLOG_LAST = 605;
+const OCCURRENCES = 110; // Register lines per Scheduled row
+
+export const r2 = n => Math.round((n + Number.EPSILON * Math.sign(n)) * 100) / 100;
+const EPOCH = Date.UTC(1899, 11, 30);
+export const toSerial = iso => Math.round((Date.UTC(+iso.slice(0, 4), iso.slice(5, 7) - 1, +iso.slice(8, 10)) - EPOCH) / 864e5);
+export const toIso = v => {
+  if (typeof v === 'number') return new Date(EPOCH + Math.floor(v) * 864e5).toISOString().slice(0, 10);
+  const s = String(v ?? '').trim();
+  if (/^\d{4}-\d\d-\d\d/.test(s)) return s.slice(0, 10);
+  const t = s ? new Date(s + ' UTC') : NaN;
+  return isNaN(t) ? '' : t.toISOString().slice(0, 10);
+};
+export const plus = (iso, n) => toIso(toSerial(iso) + n);
+export const days = (a, b) => toSerial(b) - toSerial(a);
+export const addMonths = (ym, n) => {
+  const m = +ym.slice(0, 4) * 12 + +ym.slice(5, 7) - 1 + n;
+  return Math.floor(m / 12) + '-' + String(m % 12 + 1).padStart(2, '0');
+};
+export const monthDays = ym => new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate();
+const num = v => typeof v === 'number' ? v : 0;
+const str = v => v === undefined || v === null ? '' : String(v);
+const key = s => str(s).trim().toLowerCase();
+
+export const effects = r => {
+  const o = [], up = /^(Income|Loan|Adjustment)$/.test(r.t);
+  if (r.a) o.push([r.a, up ? r.g : -r.g]);
+  if (r.to && /^(Transfer|Saving|Investment|Loan)$/.test(r.t)) o.push([r.to, r.t === 'Loan' ? -r.g : r.g]);
+  return o;
+};
+
+const CLS = { 'Cash & Bank': 'Cash', Fund: 'Fund', Investment: 'Invest', 'Non-Current Asset': 'Asset', External: 'Ext' };
+
+export function build(raw, today) {
+  const M = { today };
+  const bal = {};
+  for (const r of raw.accounts || []) if (r[0] && !(r[0] in bal) && typeof r[4] === 'number') bal[r[0]] = r[4];
+  const S = raw.settings || [], rows = S.slice(12);
+  M.accounts = rows.filter(r => r[0] && r[1]).map(r => ({
+    n: str(r[0]), cls: r[1] === 'Liability' ? (/credit line|credit card/i.test(r[2]) ? 'Card' : 'Loan') : CLS[r[1]] || 'Ext',
+    group: str(r[2]), open: toIso(r[4]), pool: r[5] === 'Y', limit: num(r[6]), rate: num(r[7]), due: num(r[9]), last: toIso(r[10]), bal: r2(bal[r[0]] || 0),
+  }));
+  M.acct = Object.fromEntries(M.accounts.map(a => [a.n, a]));
+  M.saveTarget = num(S[6]?.[1]) || .2;
+  M.yearTarget = num(S[7]?.[1]);
+  M.incCats = rows.map(r => str(r[14])).filter(Boolean);
+  const cats = rows.filter(r => r[19]).map(r => [str(r[19]), num(r[21])]);
+  M.expCats = cats.map(c => c[0]);
+  M.budget = Object.fromEntries(cats);
+  // The Budget tab uses the latest entry dated on or before the 1st of the month, averaging
+  // entries that share a date. So a change made mid-month starts next month.
+  const inEffect = by => {
+    const last = {}, o = { ...M.budget };
+    for (const r of raw.blog || []) { const d = toIso(r[0]); if (d && d <= by && r[1] in o) { const l = last[r[1]]; if (!l || d > l.d) last[r[1]] = { d, v: [num(r[2])] }; else if (d === l.d) l.v.push(num(r[2])); } }
+    for (const c in last) o[c] = r2(last[c].v.reduce((t, v) => t + v, 0) / last[c].v.length);
+    return [o, last];
+  };
+  const [now] = inEffect(today.slice(0, 8) + '01'), [next, last] = inEffect('9999');
+  M.budget = now; M.budgetNext = next; M.budgetLast = Object.fromEntries(Object.entries(last).map(([c, l]) => [c, l.d]));
+  M.ledger = [];
+  (raw.ledger || []).forEach((r, i) => {
+    if (r.some(x => x !== '' && x !== null && x !== undefined)) M.ledger.push({
+      row: LEDGER_FIRST + i, d: toIso(r[0]), t: str(r[1]), c: str(r[2]), s: str(r[3]), a: str(r[4]), to: str(r[5]), g: num(r[6]), p: str(r[7]), note: str(r[8]),
+    });
+  });
+  M.lastRow = M.ledger.length ? M.ledger[M.ledger.length - 1].row : LEDGER_FIRST - 1;
+  // newest first, for lookups
+  const recent = M.recent = [...M.ledger].filter(r => r.d).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : b.row - a.row);
+  M.inc = {}; M.exp = {}; M.byCat = {};
+  for (const r of M.ledger) {
+    const m = r.d.slice(0, 7);
+    if (r.t === 'Income') M.inc[m] = (M.inc[m] || 0) + r.g;
+    if (r.t === 'Expense') M.exp[m] = (M.exp[m] || 0) + r.g;
+    if (r.t === 'Income' || r.t === 'Expense') { const c = M.byCat[r.t + '|' + r.c] ??= {}; c[m] = (c[m] || 0) + r.g; }
+  }
+  M.sched = (raw.sched || []).map((r, i) => ({
+    row: SCHED_FIRST + i, n: str(r[0]), t: str(r[1]), c: str(r[2]), a: str(r[3]), to: str(r[4]), g: num(r[5]), f: str(r[6]),
+    first: toIso(r[7]), last: toIso(r[8]), win: num(r[12]) || 30, stmt: num(r[14]),
+  }));
+  M.refs = new Set([...M.sched.map(s => key(s.n)), ...(raw.retired || []).map(r => key(r[0])), ...M.ledger.map(r => key(r.p))].filter(Boolean));
+  const byRef = {};
+  for (const r of recent) if (r.p) (byRef[key(r.p)] ??= []).push(r);
+  const cash = n => M.acct[n]?.cls === 'Cash';
+  const owes = n => /Card|Loan/.test(M.acct[n]?.cls || '');
+  const spare = [...M.accounts].filter(a => a.cls === 'Cash' && a.pool).sort((a, b) => b.bal - a.bal)[0]?.n || '';
+  const kinds = {};
+  // How a scheduled item gets logged, learned from how it was logged last time
+  const kind = s => kinds[s.row] ??= (() => {
+    const h = byRef[key(s.n)] || [], l = h[0], a = cash(s.a) ? s.a : h.find(r => cash(r.a))?.a || spare, base = { a, c: s.c, to: '', i: 0 };
+    if (s.t === 'Income') return l?.t === 'Loan' && l.to ? { ...base, k: 'draw', to: l.to, a: cash(l.a) ? l.a : a } : { ...base, k: 'inc' };
+    if (s.to) return s.stmt && owes(s.to) ? { ...base, k: 'card', to: s.to } : owes(s.to) ? { ...base, k: 'loan', to: s.to } : { ...base, k: 'move', to: s.to, t: /^(Saving|Investment)$/.test(s.t) ? s.t : 'Transfer' };
+    if (/loan|credit line/i.test(s.c) && l) {
+      const near = recent.filter(r => Math.abs(days(r.d, l.d)) <= 1), int = r2(near.filter(r => r.t === 'Expense' && key(r.p) === key(s.n)).reduce((t, r) => t + r.g, 0));
+      const c = near.filter(r => r.t === 'Transfer' && owes(r.to));
+      const hit = c.find(r => key(r.p) === key(s.n)) || c.find(r => Math.abs(r.g + int - s.g) < 1) || c.find(r => key(s.n).includes(key(r.to)));
+      const old = h.find(r => r.t === 'Transfer' && owes(r.to));
+      const to = hit?.to || old?.to;
+      if (to) { const owed = -(M.acct[to].bal); return { ...base, k: 'loan', to, i: owed > 0 && s.g > owed ? r2(s.g - owed) : Math.min(int, s.g) }; }
+    }
+    const mv = h.find(r => r.t !== 'Expense' && r.to);
+    if (mv && l.t !== 'Expense') return { ...base, k: 'move', to: mv.to, t: 'Transfer' };
+    return { ...base, k: 'exp' };
+  })();
+  M.events = [];
+  for (const r of raw.cal || []) {
+    const d = toIso(r[0]), g = r2(num(r[6]) - num(r[7]));
+    if (!d || !g) continue;
+    const s = M.sched[Math.floor((num(r[12]) - 1) / OCCURRENCES)] || { row: 0, n: str(r[3]), t: str(r[4]), c: str(r[5]), a: '', to: str(r[10]), g: Math.abs(g), win: 30 };
+    M.events.push({ id: str(r[3]) + '|' + d + '|' + s.row, d, n: str(r[3]), g, type: str(r[4]), w: s.win, ...kind(s) });
+  }
+  M.cards = M.sched.filter(s => s.stmt && s.to && s.first).map(s => ({ n: s.to, stmt: s.stmt, due: +s.first.slice(8) }));
+  M.hist = (raw.hist || []).map(r => ({ m: toIso(r[0]).slice(0, 7), nw: r[17] })).filter(r => r.m && typeof r.nw === 'number');
+  M.goals = (raw.funds || []).filter(r => r[0] && num(r[3]) && M.acct[r[2]] && num(r[3]) !== M.yearTarget).map(r => ({ n: str(r[0]), a: str(r[2]), g: num(r[3]), d: toIso(r[4]) }));
+  M.wants = (raw.wants || []).filter(r => r[1] && num(r[2]) && !/bought|done|cancel/i.test(r[3])).map(r => ({ n: str(r[1]).trim(), g: num(r[2]) }));
+  M.policies = (raw.pol || []).filter(r => r[0] && r[0] !== 'Policy').map(r => ({ n: str(r[0]), cover: num(r[5]), prem: num(r[8]), from: str(r[9]), next: toIso(r[10]) }));
+  const sc = (raw.credit || []).filter(r => typeof r[2] === 'number');
+  M.score = sc.length ? { v: sc[sc.length - 1][2], d: toIso(sc[sc.length - 1][0]) } : null;
+  const seen = {}, since = plus(today, -60);
+  for (const r of recent) {
+    if (r.d < since) break;
+    if (r.t === 'Expense' && r.s && !r.p && r.g > 0 && M.acct[r.a]) { const q = seen[key(r.s)] ??= { s: r.s, c: r.c, a: r.a, k: 0 }; q.k++; }
+  }
+  M.quick = Object.values(seen).filter(q => q.k > 1).sort((a, b) => b.k - a.k).slice(0, 7);
+  // everyday spending: a year of the categories that the schedule doesn't cover
+  const day = M.expCats.filter(c => /grocer|food|eating|misc|subscr/i.test(c)), yr = plus(today, -365);
+  M.first = recent.length ? recent[recent.length - 1].d : today;
+  const span = Math.max(30, Math.min(365, days(M.first, today))) / (365 / 12);
+  const total = f => M.ledger.reduce((t, r) => t + (r.t === 'Expense' && r.d > yr && r.d <= today && f(r) ? r.g : 0), 0);
+  M.everyday = Math.round(total(r => day.includes(r.c)) / span / 100) * 100;
+  M.monthly = r2(total(() => true) / span);
+  return M;
+}
+
+// The due date of the bill that a card charge lands on
+export function billDue(M, card, d) {
+  const c = M.cards.find(x => x.n === card);
+  if (!c) return '';
+  const at = (ym, n) => ym + '-' + String(Math.min(n, monthDays(ym))).padStart(2, '0');
+  let ym = d.slice(0, 7), s = at(ym, c.stmt);
+  if (s < d) { ym = addMonths(ym, 1); s = at(ym, c.stmt); }
+  let due = at(ym, c.due);
+  if (due <= s) due = at(addMonths(ym, 1), c.due);
+  return due;
+}
+
+// Workbook numbers plus entries that haven't come back from the workbook yet
+export function calc(M, queue) {
+  const b = Object.fromEntries(M.accounts.map(a => [a.n, a.bal]));
+  const ym = M.today.slice(0, 7), rows = [], budget = { ...M.budget }, budgetNext = { ...M.budgetNext }, cats = {}, zero = {}, extra = [], done = new Set();
+  let inc = 0, exp = 0;
+  const add = (r, k = 1) => {
+    if (r.d <= M.today) for (const [n, v] of effects(r)) if (n in b && r.d > (M.acct[n].open || '')) b[n] = r2(b[n] + k * v);
+    const m = r.d.slice(0, 7);
+    if (r.t === 'Income' && m === ym) inc += k * r.g;
+    if (r.t === 'Expense') { if (m === ym) exp += k * r.g; const c = cats[r.c] ??= {}; c[m] = (c[m] || 0) + k * r.g; }
+  };
+  for (const op of queue) {
+    if (op.kind === 'log') op.rows.forEach((r, i) => { add(r); rows.push({ ...r, op: op.id, state: op.state, id: op.id + '.' + i }); if (r.ev) done.add(r.ev); });
+    if (op.kind === 'amt') { const g = (zero[op.row]?.g ?? op.was.g); add({ ...op.was, g }, -1); add({ ...op.was, g: op.g }); zero[op.row] = { g: op.g, note: op.note, state: op.state }; }
+    if (op.kind === 'bill') extra.push({ id: op.id, d: op.r.d, n: op.r.n, g: -op.r.g, type: 'Expense', w: 30, k: 'exp', a: op.r.a, c: op.r.c, to: '', i: 0, op: op.id });
+    if (op.kind === 'bud') { budgetNext[op.c] = op.g; if (op.d <= ym + '-01') budget[op.c] = op.g; }
+  }
+  const pool = r2(M.accounts.reduce((s, a) => s + (a.pool ? b[a.n] : 0), 0));
+  let p = pool;
+  const evs = M.events.concat(extra).filter(e => !done.has(e.id)).sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : (y.g > 0) - (x.g > 0)).map(e => ({ ...e, after: p = r2(p + e.g) }));
+  return {
+    b, rows, zero, budget, budgetNext, evs, pool, ym,
+    nw: r2(M.accounts.reduce((s, a) => s + (a.cls === 'Ext' ? 0 : b[a.n]), 0)),
+    inc: m => r2((M.inc[m] || 0) + (m === ym ? inc : 0)),
+    exp: m => r2((M.exp[m] || 0) + (m === ym ? exp : 0)),
+    cat: (c, m) => r2((M.byCat['Expense|' + c]?.[m] || 0) + (cats[c]?.[m] || 0)),
+  };
+}
+
+// Month-end projection, 16 months, from the same day-by-day list as the workbook's Calendar
+export function forecast(M, cur, n = 16) {
+  const ym = M.today.slice(0, 7), left = (monthDays(ym) - +M.today.slice(8)) / monthDays(ym), out = [];
+  let p = cur.pool;
+  for (let i = 0; i < n; i++) {
+    const m = addMonths(ym, i), l = cur.evs.filter(e => i ? e.d.slice(0, 7) === m : e.d.slice(0, 7) <= m), o = { m, open: p, low: p, inc: 0, bills: 0, saves: 0 };
+    for (const e of l) {
+      p = r2(p + e.g); o.low = Math.min(o.low, p);
+      if (e.g > 0) o.inc += e.g; else if (e.type === 'Expense') o.bills -= e.g; else o.saves -= e.g;
+    }
+    out.push({ ...o, inc: r2(o.inc), bills: r2(o.bills), saves: r2(o.saves), close: p, ev: r2(M.everyday * (i ? 1 : left)), day: r2(p - M.everyday * (i + left)) });
+  }
+  return out;
+}
+
+// Rows for paying or receiving a scheduled item, per the workbook's logging rules
+export function planRows(e, d, g, a, i) {
+  const m = { d, t: '', c: '', s: e.n.trim(), a, to: '', g, p: e.n, ev: e.id };
+  if (e.k === 'inc') return [{ ...m, t: 'Income', c: e.c }];
+  if (e.k === 'draw') return [{ ...m, t: 'Loan', to: e.to }];
+  if (e.k === 'exp') return [{ ...m, t: 'Expense', c: e.c }];
+  if (e.k === 'move') return [{ ...m, t: e.t || 'Transfer', to: e.to }];
+  if (e.k === 'loan' && i > 0) return [
+    { ...m, t: 'Expense', c: e.c, s: 'Interest: ' + e.to, g: i },
+    ...(g > i ? [{ ...m, t: 'Transfer', to: e.to, s: 'Principal: ' + e.to, g: r2(g - i), p: '' }] : []),
+  ];
+  return [{ ...m, t: 'Transfer', to: e.to }];
+}

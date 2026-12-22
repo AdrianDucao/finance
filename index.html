@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Finance</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; connect-src 'self' https://sheets.googleapis.com https://accounts.google.com/gsi/ https://oauth2.googleapis.com; frame-src https://accounts.google.com/gsi/; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; font-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="theme-color" content="#f3f3f5" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme:dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Finance">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="icons/180.png"><link rel="icon" href="icons/180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="app.css">
+</head><body>
+<div id="app"><main id="main">
+<section id="s-home">
+ <div class="bar"><button class="pill" id="sync">Synced</button><button class="pill" data-go="prefs">Settings</button></div>
+ <div id="alert"></div>
+ <div class="hero"><p id="when">Spending pool</p><div id="pool"></div><p id="low"></p></div>
+ <svg id="chart" role="img" aria-label="Planned spending pool balance over the next weeks"></svg>
+ <div class="cap"><span>Today</span><span>Scheduled items only</span><span id="cend"></span></div>
+ <div class="acts" id="acts"></div>
+ <div class="sec"><h2>Next up</h2><button data-go="bills">See all</button></div><div class="reel" id="next"></div>
+ <div class="sec"><h2 id="mtit"></h2><button data-go="cashflow">Cash flow</button></div><div class="card flow" id="flow"></div>
+ <div class="sec"><h2 id="atot"></h2><button data-go="accounts">All accounts</button></div><div class="seg" id="aseg" style="margin:0 16px 12px"></div><div class="card" id="accts"></div>
+ <p class="foot" id="asof"></p>
+</section>
+<section id="s-bills" hidden><div class="bar"><h1>Bills</h1><button class="pill" data-bill>Add a bill</button></div>
+ <div class="hero" style="padding-top:8px"><p id="bthru"></p><div class="big" id="btot"></div></div>
+ <div class="reel days" id="days" style="margin-top:16px"></div><div id="blist"></div></section>
+<section id="s-ledger" hidden><div class="bar"><h1>Ledger</h1></div>
+ <div style="padding:12px 16px 0"><input id="q" type="search" placeholder="Search" aria-label="Search the ledger"></div>
+ <div class="chips" id="lf"></div><div id="llist"></div></section>
+<section id="s-more" hidden><div class="bar"><h1>More</h1></div><div id="hub"></div></section>
+<section id="s-page" hidden><div class="bar"><button class="pill" data-back id="bk" aria-label="Back"></button><h2 id="pt"></h2><span style="width:50px"></span></div><div id="pbody"></div></section>
+</main>
+<div id="toast" role="status" hidden></div>
+<nav aria-label="Screens"><div id="tabs"></div><button id="plus" aria-label="Add an entry"></button></nav>
+<div id="setup" hidden></div>
+<div id="lock" hidden><h2>Locked</h2><button id="unl"></button><button id="forget" style="font-size:14px;opacity:.7">Can’t unlock? Reset this phone</button></div>
+</div>
+<dialog id="add" aria-label="Add an entry"><form id="form">
+ <div class="hd"><div class="seg" id="types"></div><button type="button" class="x" data-x aria-label="Close"></button></div>
+ <div id="amt" role="status"></div>
+ <div class="chips" id="quick" style="padding-top:0"></div>
+ <div class="two" id="picks"></div>
+ <div class="wr"><input class="in1" id="desc" placeholder="Add a description" aria-label="Description" autocomplete="off"><input class="in1" id="date" type="date" aria-label="Date"></div>
+ <div class="hint" id="hint"></div><div class="keys" id="keys"></div>
+ <button class="go o" id="save">Save</button><div class="end"></div></form></dialog>
+<dialog id="dlg"></dialog><dialog id="pick"></dialog>
+<script type="module" src="app.js"></script>
+</body></html>
