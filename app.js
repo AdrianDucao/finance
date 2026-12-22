@@ -446,6 +446,31 @@ document.addEventListener('visibilitychange', () => {
   status(); if (Date.now() - rawAt > 60000 || waiting().length) sync(true);
 });
 
+/* ---------- new versions ---------- */
+// The service worker fetches a new version in the background. The page then reloads itself,
+// but only when nothing is open, being typed or being sent.
+let fresh = false, touched = Date.now(), checked = 0;
+const quiet = () => !busy && !q.some(o => o.busy) && !document.querySelector('dialog[open]') && $('setup').hidden && $('toast').hidden && !$('q').value && !document.activeElement?.matches('input,select,textarea');
+async function renew(now) {
+  if (!fresh || !quiet() || !now && Date.now() - touched < 15000 || Date.now() - (+sessionStorage.getItem('finance.renewed') || 0) < 60000) return;
+  if (!cfg.demo) try { await store.set('queue', q); } catch { return; }
+  if (!quiet()) return;
+  sessionStorage.setItem('finance.renewed', Date.now()); sessionStorage.setItem('finance.back', JSON.stringify({ top: $('main').scrollTop, open: $('lock').hidden, at: Date.now() }));
+  location.reload();
+}
+async function watch() {
+  const sw = navigator.serviceWorker; if (!sw || !isSecureContext) return;
+  let had = !!sw.controller;
+  sw.addEventListener('controllerchange', () => { if (had) fresh = true; had = true; });
+  sw.addEventListener('message', e => { if (e.data === 'new') { fresh = true; renew(); } });
+  const reg = await sw.register('sw.js', { updateViaCache: 'none' }).catch(() => null); if (!reg) return;
+  const look = () => { if (document.hidden || !navigator.onLine || Date.now() - checked < 60000) return; checked = Date.now(); reg.update().catch(() => {}); sw.controller?.postMessage('check'); };
+  look(); setInterval(look, 180000); setInterval(renew, 5000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { renew(true); look(); } });
+  addEventListener('online', look);
+}
+for (const t of ['pointerdown', 'keydown', 'scroll']) addEventListener(t, () => touched = Date.now(), { capture: true, passive: true });
+
 /* ---------- start ---------- */
 async function start() {
   if (cfg.demo) { raw = sample(T); M = build(raw, T); q = []; }
@@ -459,8 +484,11 @@ async function start() {
 }
 try { cfg = { ...cfg, ...JSON.parse(localStorage.getItem('finance.cfg')) }; } catch { /* first run */ }
 try { const p = returned(); if (p) { pass = p; await store.set('pass', p); } } catch (e) { problem = e.message; }
-lock();
+let back = {}; try { back = JSON.parse(sessionStorage.getItem('finance.back')) || {}; } catch { /* normal start */ } sessionStorage.removeItem('finance.back');
+const renewed = Date.now() - back.at < 20000;
+if (!(renewed && back.open)) lock(); // an update alone doesn't ask for Face ID again
 await start();
+if (renewed) { $('main').scrollTop = back.top; toast('Updated to the latest version'); }
 if (problem && M) toast(problem);
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+watch();
 navigator.storage?.persist?.().catch(() => {});

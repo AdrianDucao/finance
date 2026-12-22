@@ -23,6 +23,7 @@ First-time setup is in [SETUP.md](SETUP.md).
 - The target row is saved on the phone before writing. If the reply is lost, the retry looks at that row first, so an entry isn't added twice. If the row holds something else, the app stops and asks.
 - Ledger rows are never deleted. "Zero it out" sets the amount to 0 and keeps the old amount in Notes.
 - The Google pass lasts about an hour and stays on the phone. The Face ID lock hides the screen; it doesn't encrypt the stored copy.
+- A push to `main` reaches phones by itself. The open app checks every 3 minutes and each time it comes to the front, then reloads only when nothing is open, being typed or being sent.
 - Every site under the same `github.io` address shares browser storage, so don't host code you don't trust there.
 
 ## The workbook layout it expects
