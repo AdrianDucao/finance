@@ -1,6 +1,6 @@
 // Keeps the app shell on the phone so it opens offline. Workbook data never passes through here.
-const NAME = 'finance-shell-1';
-const FILES = ['./', 'app.css', 'app.js', 'icons.js', 'model.js', 'sheets.js', 'store.js', 'sample.js', 'fonts/geist.woff2', 'fonts/geist-ext.woff2', 'icons/180.png', 'manifest.webmanifest'];
+const NAME = 'finance-shell-2';
+const FILES = ['./', 'app.css', 'app.js', 'icons.js', 'model.js', 'sheets.js', 'store.js', 'sample.js', 'fonts/geist.woff2', 'fonts/geist-ext.woff2', 'icons/180.png', 'icons/logo.svg', 'manifest.webmanifest'];
 addEventListener('install', e => e.waitUntil(caches.open(NAME).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => skipWaiting())));
 addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('finance-shell-') && n !== NAME).map(n => caches.delete(n)))).then(() => clients.claim())));
 addEventListener('fetch', e => {

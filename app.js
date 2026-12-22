@@ -243,7 +243,7 @@ const R_ = {
   },
   prefs() {
     const sw = (k, n, s, on = cfg[k]) => `<button class="li" data-set="${k}" role="switch" aria-checked="${!!on}"><div class="g"><b>${n}</b><small>${s}</small></div><span class="sw"></span></button>`, w = waiting().length;
-    return (cfg.demo ? '' : head('Workbook') + card(sw('write', 'Save entries to the workbook', cfg.write ? 'New entries go to your Ledger a few seconds after you save them' : 'Off. The app can only read, and entries stay on this phone') + li('', signedIn() ? 'Signed in' : 'Not signed in', signedIn() ? 'Google’s pass lasts until ' + new Date(pass.until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : 'Google asks again about once an hour', `<span class="mini">${signedIn() ? 'Sync now' : 'Sign in'}</span>`, '', 'data-sync') + (w ? li('', w + (w === 1 ? ' entry' : ' entries') + ' on this phone', 'Not in the workbook yet', '<span class="mini">Review</span>', '', 'data-stuck') : ''))) + head('Privacy') + card(sw('hide', 'Hide amounts', 'Covers every balance on screen') + (window.PublicKeyCredential ? sw('lock', 'Unlock with Face ID', 'Asks each time you open the app') : '')) + head('Your floor') + `<div class="card"><div class="li"><div class="g"><b>${P0(cfg.floor)}</b><small>The pool should never go below this</small></div><button class="x" data-fl="-1000" aria-label="Lower">−</button><button class="x" data-fl="1000" aria-label="Raise">+</button></div></div>` + `<p class="foot">${cfg.demo ? '<button data-reset>Leave the sample and set up</button>' : '<button data-redir>Sign in without the pop-up window</button><br><button data-reset>Sign out and clear this phone</button>'}</p>`;
+    return (cfg.demo ? '' : head('Workbook') + card(sw('write', 'Save entries to the workbook', cfg.write ? 'New entries go to your Ledger a few seconds after you save them' : 'Off. The app can only read, and entries stay on this phone') + li('', signedIn() ? 'Signed in' : 'Not signed in', signedIn() ? 'Google’s pass lasts until ' + new Date(pass.until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : 'Google asks again about once an hour', `<span class="mini">${signedIn() ? 'Sync now' : 'Sign in'}</span>`, '', 'data-sync') + (w ? li('', w + (w === 1 ? ' entry' : ' entries') + ' on this phone', 'Not in the workbook yet', '<span class="mini">Review</span>', '', 'data-stuck') : ''))) + head('Privacy') + card(sw('hide', 'Hide amounts', 'Covers every balance on screen') + (window.PublicKeyCredential ? sw('lock', 'Unlock with Face ID', 'Asks each time you open the app') : '')) + head('Your floor') + `<div class="card"><div class="li"><div class="g"><b>${P0(cfg.floor)}</b><small>The pool should never go below this</small></div><button class="x" data-fl="-1000" aria-label="Lower">−</button><button class="x" data-fl="1000" aria-label="Raise">+</button></div></div>` + `<p class="foot">${cfg.demo ? '<button data-reset>Leave the sample and set up</button>' : '<button data-copy>Copy my setup</button><br><button data-redir>Sign in without the pop-up window</button><br><button data-reset>Sign out and clear this phone</button>'}</p>`;
   },
 };
 const catsOf = m => [...new Set([...M.expCats, ...Object.keys(M.byCat).filter(k => k.startsWith('Expense|') && M.byCat[k][m]).map(k => k.slice(8))])].filter(Boolean);
@@ -374,7 +374,7 @@ function setup() {
   const s = $('setup'), need = !cfg.demo && !M; s.hidden = !need; if (!need || s.dataset.on && !problem) return; s.dataset.on = 1;
   const v = k => $(k)?.value ?? cfg[k === 'sc' ? 'client' : 'book'];
   const c = v('sc'), b = v('sb');
-  s.innerHTML = `<h1>Set up</h1><p>Your numbers stay in your Google Sheet and on this phone.</p><label class="fld">Google client ID<input id="sc" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="…apps.googleusercontent.com" value="${esc(c)}"></label><label class="fld">Workbook link<input id="sb" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://docs.google.com/spreadsheets/…" value="${esc(b)}"></label><p class="err" id="se">${esc(problem)}</p><button class="go o" id="sgo">Continue with Google</button><button class="go s" id="srd">Use a full-page sign-in instead</button><button class="go s" id="sde">Try it with sample data</button><p class="foot">Add this page to your Home Screen before you set it up. The Home Screen app keeps its own copy.<br><button id="cpy">Copy this app’s address</button></p>`;
+  s.innerHTML = `<div class="brand big-brand"><img src="icons/logo.svg" alt="" width="56" height="56">Ducao Finance</div><p>Your numbers stay in your Google Sheet and on this phone.</p><label class="fld">Google client ID<input id="sc" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="…apps.googleusercontent.com" value="${esc(c)}"></label><label class="fld">Workbook link<input id="sb" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://docs.google.com/spreadsheets/…" value="${esc(b)}"></label><p class="err" id="se">${esc(problem)}</p><button class="go o" id="sgo">Continue with Google</button><button class="go s" id="srd">Use a full-page sign-in instead</button><button class="go s" id="sde">Try it with sample data</button><p class="foot">Add this page to your Home Screen before you set it up. The Home Screen app keeps its own copy.<br><button id="cpy">Copy this app’s address</button></p>`;
   const ready = () => {
     const id = $('sc').value.trim(), w = $('sb').value.trim(), m = w.match(/\/d\/([\w-]{20,})/) || w.match(/^([\w-]{20,})$/);
     $('se').textContent = !/^[\w-]+\.apps\.googleusercontent\.com$/.test(id) ? 'The client ID should end in .apps.googleusercontent.com.' : !m ? 'Paste the full link to your workbook.' : '';
@@ -384,8 +384,12 @@ function setup() {
   $('sgo').onclick = () => { if (ready()) connect(); };
   $('srd').onclick = () => { if (ready()) signInRedirect(cfg.client, cfg.write); };
   $('sde').onclick = () => { cfg.demo = true; saveCfg(); start(); };
-  $('cpy').onclick = () => navigator.clipboard.writeText(appUrl()).then(() => toast('Address copied'), () => toast(appUrl()));
+  $('cpy').onclick = () => copy(appUrl(), 'Address copied');
+  // "Copy my setup" puts both values in one line; either box takes it
+  const split = e => { const m = e.target.value.match(/(\S+\.apps\.googleusercontent\.com)\s+(https:\S+)/); if (m) { $('sc').value = m[1]; $('sb').value = m[2]; } };
+  $('sc').oninput = $('sb').oninput = split;
 }
+const copy = (s, msg) => navigator.clipboard.writeText(s).then(() => toast(msg), () => toast('Copying didn’t work. Try again.'));
 async function reset() {
   if (pass) revoke(pass.token);
   await store.clear(); localStorage.removeItem('finance.cfg'); location.hash = ''; location.reload();
@@ -394,7 +398,7 @@ const confirmReset = () => { const n = q.filter(o => o.state !== 'sent').length;
 const buf = n => crypto.getRandomValues(new Uint8Array(n)), b64 = a => btoa(String.fromCharCode(...new Uint8Array(a))), un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 async function setLock() {
   if (cfg.lock) { cfg.lock = ''; return; }
-  try { const c = await navigator.credentials.create({ publicKey: { challenge: buf(32), rp: { name: 'Finance' }, user: { id: buf(16), name: 'Finance app lock', displayName: 'Finance app lock' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' } } }); cfg.lock = b64(c.rawId); }
+  try { const c = await navigator.credentials.create({ publicKey: { challenge: buf(32), rp: { name: 'Ducao Finance' }, user: { id: buf(16), name: 'Ducao Finance lock', displayName: 'Ducao Finance lock' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' } } }); cfg.lock = b64(c.rawId); }
   catch { toast('Face ID wasn’t set up.'); }
 }
 let away = 0;
@@ -413,7 +417,7 @@ document.addEventListener('click', e => {
   else if (d.fund) { const c = busyFirst(names('Cash')).filter(n => n !== d.fund); openAdd({ t: 'Transfer', to: d.fund, a: c[0] }); }
   else if (d.set === 'write') { if (cfg.write) { cfg.write = false; saveCfg(); draw(); h(); toast('The app won’t change your workbook'); if (pass?.write) { revoke(pass.token); pass = null; store.del('pass'); status(); } } else turnOnWrite(); }
   else if (d.set === 'lock') setLock().then(() => { saveCfg(); h(); }); else if (d.set) { cfg[d.set] = !cfg[d.set]; saveCfg(); draw(); if (!M) h(); } else if (d.fl) { cfg.floor = Math.max(0, cfg.floor + +d.fl); saveCfg(); draw(); }
-  else if ('back' in d) go(from); else if ('bill' in d) addBill(); else if ('stuck' in d) review(); else if ('reset' in d) confirmReset(); else if ('redir' in d) signInRedirect(cfg.client, cfg.write); else if ('sync' in d) tapSync();
+  else if ('back' in d) go(from); else if ('bill' in d) addBill(); else if ('stuck' in d) review(); else if ('reset' in d) confirmReset(); else if ('copy' in d) copy(cfg.client + ' https://docs.google.com/spreadsheets/d/' + cfg.book, 'Setup copied. Paste it into the client ID box.'); else if ('redir' in d) signInRedirect(cfg.client, cfg.write); else if ('sync' in d) tapSync();
 });
 const tapSync = () => { if (cfg.demo) return toast('Sample data. Set up your workbook in Settings.'); if (!navigator.onLine) return toast('You’re offline. Entries stay on this phone until you’re back.'); if (!signedIn() || cfg.write && !pass.write) connect(); else sync(); };
 $('sync').onclick = tapSync;
