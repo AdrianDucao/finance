@@ -24,7 +24,7 @@ Open the [Google Sheets API page](https://console.cloud.google.com/apis/library/
 
 1. Open https://adrianducao.github.io/finance/ in Safari.
 2. Tap **Share**, then **Add to Home Screen**. If you see **Open as Web App**, leave it on.
-3. Open **Ducao Finance** from the Home Screen. Set it up there, not in Safari, because each keeps its own copy.
+3. Open **Ducao Holdings** from the Home Screen. Set it up there, not in Safari, because each keeps its own copy.
 4. Paste the client ID and the link to your workbook, then tap **Continue with Google**. Allow access to Google Sheets.
 
 ## Moving to another phone, or adding the app again

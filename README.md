@@ -1,4 +1,4 @@
-# Ducao Finance
+# Ducao Holdings
 
 A household finance app for the iPhone Home Screen. It reads and writes one Google Sheet that you own. There is no server and no build step: GitHub Pages serves these files as they are.
 

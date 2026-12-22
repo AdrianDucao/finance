@@ -189,3 +189,6 @@ a.x{color:inherit}
 .big-brand{font-size:30px;gap:14px;padding:0 20px 14px}
 .mark{display:grid;justify-items:center;gap:18px}
 .fold .kv span{flex:0 1 auto}.fold .kv b{flex:none;white-space:nowrap}
+#s-home .bar{gap:10px;padding:14px 16px 0}#sync{flex:none;white-space:nowrap;padding:0 13px}
+@media(max-width:374px){#s-home .brand{font-size:17px;gap:8px}}
+.brand img{flex:none}@media(max-width:374px){#s-home .brand{font-size:15px}#s-home .brand img{width:26px;height:26px}#sync{padding:0 10px}}
