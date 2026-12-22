@@ -188,3 +188,4 @@ a.x{color:inherit}
 .brand img,.mark img{border-radius:24%;display:block}
 .big-brand{font-size:30px;gap:14px;padding:0 20px 14px}
 .mark{display:grid;justify-items:center;gap:18px}
+.fold .kv span{flex:0 1 auto}.fold .kv b{flex:none;white-space:nowrap}
