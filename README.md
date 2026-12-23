@@ -14,6 +14,7 @@ First-time setup is in [SETUP.md](SETUP.md).
 | `sheets.js` | Google sign-in and every Sheets API call |
 | `app.js`, `app.css`, `icons.js`, `index.html` | The screens |
 | `store.js` | Storage on the phone: last copy of the data, unsent entries, the Google pass |
+| `versions.js` | Version number and what changed in each |
 | `sw.js` | Lets the app open offline |
 | `sample.js` | Made-up data in the workbook's layout |
 
@@ -33,13 +34,13 @@ The ranges are listed at the top of `model.js`. Inserting columns or moving rows
 
 ## Versions
 
-Every release gets a number and an entry in `CHANGELOG.md` with its commit. To release: raise `VERSION` in `app.js`, add the entry and push to `main`. Then add that commit's ID to the entry.
+Every release gets a number and an entry in `versions.js`, which makes `CHANGELOG.md`. To release: add an entry at the top of `versions.js`, run `npm run changelog`, then the tests, and push to `main`. The app shows the same list in More > Settings. Fill in the commit ID with the next release.
 
 To go back, publish the old code as a new version, so nothing is lost from the history:
 
 1. Send any entries waiting on the phone first. An older version may not understand newer ones.
-2. `git rm -rq . && git checkout <commit> -- .` with the commit from the changelog, then `git checkout HEAD -- CHANGELOG.md README.md tests/version.test.mjs`.
-3. Set `VERSION` in `app.js` to the next new number (add the line if the old code has none), add a changelog entry that says what was restored, run the tests and push.
+2. `git rm -rq . && git checkout <commit> -- .` with the commit from the changelog, then `git checkout HEAD -- versions.js CHANGELOG.md README.md package.json tests/version.test.mjs`.
+3. Add an entry to `versions.js` that says what was restored. If the old code is from before 1.8, it has no What changed page, and `versions.js` isn't used by the app. Run `npm run changelog` and the tests, then push.
 
 Going back changes the app only. Entries already written to the workbook stay; use the workbook's own version history for those. Versions before 1.3 don't update themselves, so keep `sw.js` and the "new versions" part of `app.js` if you go back that far.
 

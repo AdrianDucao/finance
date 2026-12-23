@@ -1,1 +1,8 @@
-{"type":"module","private":true,"scripts":{"test":"node --test"}}
+{
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "changelog": "node -e \"import('./versions.js').then(v => require('fs').writeFileSync('CHANGELOG.md', v.changelog()))\""
+  }
+}

@@ -1,7 +1,10 @@
 # Changelog
 
-Newest first. Times are Manila. The code in brackets is the commit that holds each version.
-The app shows its version at the bottom of More > Settings.
+Newest first. Times are Manila. The code in brackets is the commit that holds each version. This file is made from `versions.js`.
+
+## 1.8 (2026-12-24)
+- Settings has a What changed page that lists every version.
+- The message after an update has a What's new button.
 
 ## 1.7 (2026-12-24) [`e3539b1`](https://github.com/AdrianDucao/finance/tree/e3539b1)
 - Settings shows the app's version, and the message after an update names it.

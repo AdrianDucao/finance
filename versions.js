@@ -1,0 +1,43 @@
+// Every version, newest first. The app and CHANGELOG.md both come from this list:
+// add an entry here, then run `npm run changelog`.
+export const VERSIONS = [
+  { v: '1.8', d: '2026-12-24', commit: '', what: [
+    "Settings has a What changed page that lists every version.",
+    "The message after an update has a What's new button.",
+  ] },
+  { v: '1.7', d: '2026-12-24', commit: 'e3539b1', what: [
+    "Settings shows the app's version, and the message after an update names it.",
+    "Added this changelog and steps for going back.",
+  ] },
+  { v: '1.6', d: '2026-12-24', commit: 'f1dcace', what: [
+    "Ledger entries can be edited: tap an entry, then Edit. Every field can change, and the Plan ref comes from the workbook's list.",
+    "Only changed cells are written, and only if the row still holds what was on screen. A new date keeps the original in Notes.",
+    "Zeroing an entry now uses the same check, on all its fields.",
+  ] },
+  { v: '1.5', d: '2026-12-23', commit: '195499b', what: [
+    "Credit lines show the available credit from the workbook when it is less than the limit minus what is owed.",
+  ] },
+  { v: '1.4', d: '2026-12-23', commit: '8bfebca', what: [
+    "Renamed to Ducao Holdings. The logo stays inside the header on narrow phones.",
+  ] },
+  { v: '1.3', d: '2026-12-23', commit: '11ee431', what: [
+    "The app updates itself after a new version is published.",
+  ] },
+  { v: '1.2', d: '2026-12-23', commit: '3c334ec', what: [
+    "Accounts and Debts list cards with nothing owed, with their limits.",
+  ] },
+  { v: '1.1', d: '2026-12-23', commit: 'e3acf7b', what: [
+    "New name and logo (Ducao Finance), and Copy my setup in Settings.",
+  ] },
+  { v: '1.0', d: '2026-12-23', commit: 'b8d1be1', what: [
+    "First version: Home, Bills, Forecast, Ledger and the other screens, Google sign-in, workbook sync, offline entries and Face ID lock.",
+  ] },
+];
+export const VERSION = VERSIONS[0].v;
+export const changelog = () => `# Changelog
+
+Newest first. Times are Manila. The code in brackets is the commit that holds each version. This file is made from \`versions.js\`.
+` + VERSIONS.map(x => `
+## ${x.v} (${x.d})${x.commit ? ` [\`${x.commit}\`](https://github.com/AdrianDucao/finance/tree/${x.commit})` : ''}
+${x.what.map(w => '- ' + w).join('\n')}
+`).join('');
