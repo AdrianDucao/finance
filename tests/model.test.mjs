@@ -35,3 +35,12 @@ test('zeroing a row and restoring it cancel out', () => {
   const r = M.ledger.find(x => x.t === 'Expense' && x.a === 'Main Bank' && x.d.startsWith('2026-06')), z = { id: 'z', kind: 'amt', state: 'wait', row: r.row, was: { ...r }, g: 0, note: 'n' };
   assert.equal(calc(M, [z]).pool, r2(cur.pool + r.g)); assert.equal(calc(M, [z, { ...z, g: r.g, note: '' }]).pool, cur.pool);
 });
+
+test('credit still open follows the workbook when it is less than limit minus owed', () => {
+  const S = Array.from({ length: 12 }, () => []);
+  const line = n => [n, 'Liability', 'Credit Line', 0, 46000, 'N', 1000];
+  const raw = { settings: [...S, line('Split Line'), line('Plain Line')], accounts: [['Split Line', '', 0, 0, -300], ['Plain Line', '', 0, 0, -300]], debts: [['Split Line', 'Credit Line', 300, 1000, .3, 600], ['Plain Line', 'Credit Line', 300, 1000, .3, 700]] };
+  assert.deepEqual(build(raw, '2026-01-15').accounts.map(a => a.locked), [100, 0]);
+  delete raw.debts;
+  assert.deepEqual(build(raw, '2026-01-15').accounts.map(a => a.locked), [0, 0]);
+});

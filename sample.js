@@ -44,7 +44,7 @@ export function sample(today) {
   ACC.forEach((a, i) => { const r = settings[12 + i]; [a[0], a[1], a[2], a[3], S(open), a[4], a[5] || '', a[6] || '', '', a[7] || '', a[8] || ''].forEach((v, j) => r[j] = v); });
   INC.forEach((c, i) => settings[12 + i][14] = c); EXP.forEach((c, i) => { settings[12 + i][19] = c[0]; settings[12 + i][20] = c[1]; settings[12 + i][21] = c[2]; });
   const raw = {
-    asof: [[S(today)]], settings, accounts: ACC.map(a => [a[0], a[1], a[3], S(open), bal[a[0]]]),
+    asof: [[S(today)]], settings, debts: [], accounts: ACC.map(a => [a[0], a[1], a[3], S(open), bal[a[0]]]),
     ledger: led.map(r => [S(r.d), r.t, r.c, r.s, r.a, r.to, r.g, r.p, '']),
     sched: SCH.map(s => [s[0], s[1], s[2], s[3], s[4], s[5], 'Monthly', S(next(s[6], -13)), s[8] ? S(s[8]) : '', '', '', '', 20, 0, s[7] || '', '']),
     retired: SCH.map(s => [s[0]]), cal, hist: Object.entries(nws).map(([m, v]) => [S(X(m)), +m.slice(0, 4), ...Array(15).fill(''), v]),
