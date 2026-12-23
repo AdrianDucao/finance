@@ -3,6 +3,7 @@ export const RANGES = {
   asof: 'AsOf',
   settings: 'Settings!A4:Y95',
   accounts: 'Accounts!A6:E95',
+  debts: 'Debts!A11:F26',
   ledger: 'Ledger!A6:I',
   sched: 'Scheduled!A6:P105',
   retired: 'PlanRefList',
@@ -51,11 +52,14 @@ export function build(raw, today) {
   const M = { today };
   const bal = {};
   for (const r of raw.accounts || []) if (r[0] && !(r[0] in bal) && typeof r[4] === 'number') bal[r[0]] = r[4];
+  // Credit the workbook says is open. It can be less than limit minus owed.
+  const open = Object.fromEntries((raw.debts || []).filter(r => r[0] && typeof r[5] === 'number').map(r => [str(r[0]), r[5]]));
   const S = raw.settings || [], rows = S.slice(12);
   M.accounts = rows.filter(r => r[0] && r[1]).map(r => ({
     n: str(r[0]), cls: r[1] === 'Liability' ? (/credit line|credit card/i.test(r[2]) ? 'Card' : 'Loan') : CLS[r[1]] || 'Ext',
     group: str(r[2]), open: toIso(r[4]), pool: r[5] === 'Y', limit: num(r[6]), rate: num(r[7]), due: num(r[9]), last: toIso(r[10]), bal: r2(bal[r[0]] || 0),
   }));
+  for (const a of M.accounts) a.locked = a.n in open ? Math.max(0, r2(a.limit + Math.min(0, a.bal) - open[a.n])) : 0;
   M.acct = Object.fromEntries(M.accounts.map(a => [a.n, a]));
   M.saveTarget = num(S[6]?.[1]) || .2;
   M.yearTarget = num(S[7]?.[1]);
