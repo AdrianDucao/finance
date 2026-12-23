@@ -33,11 +33,25 @@ test('something else in the claimed row stops the retry', async () => {
 test('a ledger that suddenly looks empty is never written to', async () => {
   const { f, M, api, op } = start(); f.clear('Ledger'); await assert.rejects(api.send(op({ kind: 'log', rows }), M, note), { code: 'check' }); assert.equal(f.bodies.length, 0);
 });
-test('zeroing checks the row first', async () => {
-  const { f, M, api, op } = start(), was = M.ledger.at(-1), o = op({ kind: 'amt', row: was.row, was, g: 0, note: '[zeroed]' });
-  await api.send(o, M, note); assert.equal(f.row('Ledger', was.row, 9)[6], 0); assert.equal(f.row('Ledger', was.row, 9)[8], '[zeroed]'); await api.send(o, M, note); assert.equal(f.bodies.length, 1);
-  const w2 = M.ledger.at(-2); f.put('Ledger', w2.row, [toSerial(w2.d), w2.t, w2.c, 'edited']);
-  await assert.rejects(api.send(op({ kind: 'amt', row: w2.row, was: w2, g: 0, note: 'x' }), M, note), { code: 'check' });
+const edit = (was, to) => ({ kind: 'edit', row: was.row, was, to: { ...was, ...to } });
+test('an edit writes only the changed cells, once', async () => {
+  const { f, M, api, op } = start(), was = M.ledger.at(-1), before = f.row('Ledger', was.row, 12), o = op(edit(was, { p: 'Internet', g: 77.5 }));
+  await api.send(o, M, note); assert.deepEqual(f.bodies[0].data.map(d => d.range), [`Ledger!G${was.row}`, `Ledger!H${was.row}`]);
+  before[6] = 77.5; before[7] = 'Internet'; assert.deepEqual(f.row('Ledger', was.row, 12), before);
+  await api.send(o, M, note); assert.equal(f.bodies.length, 1);
+});
+test('a date edit is stored as a date', async () => { const { f, M, api, op } = start(), was = M.ledger.at(-1); await api.send(op(edit(was, { d: '2026-06-01' })), M, note); assert.equal(f.row('Ledger', was.row, 1)[0], toSerial('2026-06-01')); });
+test('a lost reply to an edit is safe to retry', async () => {
+  const { f, M, api, op } = start(), o = op(edit(M.ledger.at(-1), { p: 'Internet' })); f.loseNextWrite = true;
+  await assert.rejects(api.send(o, M, note), { code: 'net' }); await api.send(o, M, note); assert.equal(f.bodies.length, 1);
+});
+test('an edit leaves a changed or moved row alone', async () => {
+  for (const [i, v] of [[3, 'other'], [6, 1], [7, 'Rent'], [8, 'hi']]) {
+    const { f, M, api, op } = start(), was = M.ledger.at(-2), r = f.row('Ledger', was.row, 9); r[i] = v; f.put('Ledger', was.row, r);
+    await assert.rejects(api.send(op(edit(was, { p: 'Internet' })), M, note), { code: 'check' }); assert.equal(f.bodies.length, 0);
+  }
+  const { f, M, api, op } = start(), was = M.ledger.at(-3); f.put('Ledger', was.row, f.row('Ledger', was.row - 9, 9));
+  await assert.rejects(api.send(op(edit(was, { p: 'Internet' })), M, note), { code: 'check' }); assert.equal(f.bodies.length, 0);
 });
 test('a bill takes the first blank slot and leaves the formula columns alone', async () => {
   const { f, M, api, op } = start(), o = op({ kind: 'bill', r: { n: 'New bill', d: '2026-07-01', g: 100, c: 'Utilities', a: 'Main Bank' } }), at = 6 + M.sched.filter(s => s.n).length;

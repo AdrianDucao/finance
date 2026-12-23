@@ -1,5 +1,5 @@
 // Google sign-in and every call to the Sheets API.
-import { RANGES, toSerial, toIso, LEDGER_FIRST, LEDGER_LAST, SCHED_FIRST, SCHED_LAST, BLOG_FIRST, BLOG_LAST } from './model.js';
+import { RANGES, toSerial, entry, differs, FIELDS, LEDGER_FIRST, LEDGER_LAST, SCHED_FIRST, SCHED_LAST, BLOG_FIRST, BLOG_LAST } from './model.js';
 
 const API = 'https://sheets.googleapis.com/v4/spreadsheets/';
 const RW = 'https://www.googleapis.com/auth/spreadsheets', RO = RW + '.readonly';
@@ -109,15 +109,13 @@ export function client(id, token) {
         if (!same(want, (await read(at))[0])) throw new ApiError('check', 'The bill didn’t save as expected. Check the Scheduled tab.');
         return;
       }
-      if (op.kind === 'amt') {
-        const at = `Ledger!A${op.row}:I${op.row}`, w = op.was, g = (await read(at))[0] || [];
-        const id = toIso(g[0]) === w.d && [w.t, w.c, w.s, w.a, w.to].every((x, i) => String(cell(g[i + 1])) === x);
-        if (!id) throw new ApiError('check', `Row ${op.row} has changed in the workbook, so it was left alone.`);
-        if (g[6] === op.g && String(cell(g[8])) === op.note) return;
-        if (Math.abs(+cell(g[6]) - w.g) > .005) throw new ApiError('check', `Row ${op.row}’s amount has changed in the workbook, so it was left alone.`);
-        await write([{ range: `Ledger!G${op.row}`, values: [[op.g]] }, { range: `Ledger!I${op.row}`, values: [[op.note]] }]);
-        const b = (await read(at))[0] || [];
-        if (b[6] !== op.g || String(cell(b[8])) !== op.note) throw new ApiError('check', `Row ${op.row} didn’t save as expected. Check the workbook.`);
+      if (op.kind === 'edit') {
+        const look = async () => entry((await read(`Ledger!A${op.row}:I${op.row}`))[0] || []), now = await look();
+        if (!differs(now, op.to).length) return; // an earlier try got through
+        if (differs(now, op.was).length) throw new ApiError('check', `Ledger row ${op.row} has changed or moved in the workbook, so it was left alone. Remove this and edit the entry again.`);
+        // only the cells that changed, all in one request
+        await write(differs(op.was, op.to).map(k => ({ range: `Ledger!${'ABCDEFGHI'[FIELDS.indexOf(k)]}${op.row}`, values: [[k === 'd' ? toSerial(op.to.d) : op.to[k]]] })));
+        if (differs(await look(), op.to).length) throw new ApiError('check', `Ledger row ${op.row} didn’t save as expected. Check the workbook.`);
       }
     },
   };

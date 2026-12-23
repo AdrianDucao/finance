@@ -46,6 +46,22 @@ export const effects = r => {
   return o;
 };
 
+// One Ledger row, columns A to I
+export const entry = r => ({ d: toIso(r[0]), t: str(r[1]), c: str(r[2]), s: str(r[3]), a: str(r[4]), to: str(r[5]), g: num(r[6]), p: str(r[7]), note: str(r[8]) });
+export const FIELDS = ['d', 't', 'c', 's', 'a', 'to', 'g', 'p', 'note'];
+export const differs = (x, y) => FIELDS.filter(k => k === 'g' ? Math.abs(x.g - y.g) > .004 : (x[k] || '') !== (y[k] || ''));
+// Which boxes a type uses, and the accounts it can move money between
+export const needs = t => ({ c: t === 'Income' || t === 'Expense', to: /^(Transfer|Saving|Investment|Loan)$/.test(t) });
+export const TYPES = ['Expense', 'Transfer', 'Income', 'Saving', 'Investment', 'Loan', 'Adjustment'];
+
+// The final row for an edit. A new date keeps the first one in Notes; undoing the date change removes that note.
+const MOVED = /\s*\[re-dated in app \S+, was (\d{4}-\d\d-\d\d)\]/;
+export function edited(was, to, today) {
+  const old = was.note.match(MOVED)?.[1], first = old || was.d, note = to.note.replace(MOVED, '');
+  if (to.d === was.d) return { ...to, note: old || note === to.note ? to.note : note.trim() };
+  return { ...to, note: to.d === first ? note.trim() : (note + ` [re-dated in app ${today}, was ${first}]`).trim() };
+}
+
 const CLS = { 'Cash & Bank': 'Cash', Fund: 'Fund', Investment: 'Invest', 'Non-Current Asset': 'Asset', External: 'Ext' };
 
 export function build(raw, today) {
@@ -80,9 +96,10 @@ export function build(raw, today) {
   M.ledger = [];
   (raw.ledger || []).forEach((r, i) => {
     if (r.some(x => x !== '' && x !== null && x !== undefined)) M.ledger.push({
-      row: LEDGER_FIRST + i, d: toIso(r[0]), t: str(r[1]), c: str(r[2]), s: str(r[3]), a: str(r[4]), to: str(r[5]), g: num(r[6]), p: str(r[7]), note: str(r[8]),
+      row: LEDGER_FIRST + i, ...entry(r),
     });
   });
+  M.byRow = new Map(M.ledger.map(r => [r.row, r]));
   M.lastRow = M.ledger.length ? M.ledger[M.ledger.length - 1].row : LEDGER_FIRST - 1;
   // newest first, for lookups
   const recent = M.recent = [...M.ledger].filter(r => r.d).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : b.row - a.row);
@@ -98,6 +115,8 @@ export function build(raw, today) {
     first: toIso(r[7]), last: toIso(r[8]), win: num(r[12]) || 30, stmt: num(r[14]),
   }));
   M.refs = new Set([...M.sched.map(s => key(s.n)), ...(raw.retired || []).map(r => key(r[0])), ...M.ledger.map(r => key(r.p))].filter(Boolean));
+  // Names the workbook accepts as a Plan ref: the live schedule first, then retired ones
+  M.planRefs = [...new Set([...M.sched.map(s => s.n), ...(raw.retired || []).map(r => str(r[0]))].filter(n => n.trim()))];
   const byRef = {};
   for (const r of recent) if (r.p) (byRef[key(r.p)] ??= []).push(r);
   const cash = n => M.acct[n]?.cls === 'Cash';
@@ -126,7 +145,7 @@ export function build(raw, today) {
     const d = toIso(r[0]), g = r2(num(r[6]) - num(r[7]));
     if (!d || !g) continue;
     const s = M.sched[Math.floor((num(r[12]) - 1) / OCCURRENCES)] || { row: 0, n: str(r[3]), t: str(r[4]), c: str(r[5]), a: '', to: str(r[10]), g: Math.abs(g), win: 30 };
-    M.events.push({ id: str(r[3]) + '|' + d + '|' + s.row, d, n: str(r[3]), g, type: str(r[4]), w: s.win, ...kind(s) });
+    M.events.push({ id: str(r[3]) + '|' + d + '|' + s.row, d, n: str(r[3]), g, type: str(r[4]), w: s.win, late: s.f === 'Once' ? 30 : 0, ...kind(s) });
   }
   M.cards = M.sched.filter(s => s.stmt && s.to && s.first).map(s => ({ n: s.to, stmt: s.stmt, due: +s.first.slice(8) }));
   M.hist = (raw.hist || []).map(r => ({ m: toIso(r[0]).slice(0, 7), nw: r[17] })).filter(r => r.m && typeof r.nw === 'number');
@@ -151,6 +170,10 @@ export function build(raw, today) {
   return M;
 }
 
+// Unpaid scheduled items that an entry on this date could settle through its Plan ref, nearest first.
+// Card bills aren't here: they are settled by transfers to the card.
+export const fits = (evs, d) => evs.filter(e => !e.op && e.k !== 'card' && days(d, e.d) <= e.w && days(e.d, d) <= e.late).sort((x, y) => Math.abs(days(d, x.d)) - Math.abs(days(d, y.d)));
+
 // The due date of the bill that a card charge lands on
 export function billDue(M, card, d) {
   const c = M.cards.find(x => x.n === card);
@@ -166,17 +189,24 @@ export function billDue(M, card, d) {
 // Workbook numbers plus entries that haven't come back from the workbook yet
 export function calc(M, queue) {
   const b = Object.fromEntries(M.accounts.map(a => [a.n, a.bal]));
-  const ym = M.today.slice(0, 7), rows = [], budget = { ...M.budget }, budgetNext = { ...M.budgetNext }, cats = {}, zero = {}, extra = [], done = new Set();
-  let inc = 0, exp = 0;
+  const ym = M.today.slice(0, 7), rows = [], budget = { ...M.budget }, budgetNext = { ...M.budgetNext }, cats = {}, over = {}, extra = [], done = new Set();
+  const inc = {}, exp = {};
   const add = (r, k = 1) => {
     if (r.d <= M.today) for (const [n, v] of effects(r)) if (n in b && r.d > (M.acct[n].open || '')) b[n] = r2(b[n] + k * v);
     const m = r.d.slice(0, 7);
-    if (r.t === 'Income' && m === ym) inc += k * r.g;
-    if (r.t === 'Expense') { if (m === ym) exp += k * r.g; const c = cats[r.c] ??= {}; c[m] = (c[m] || 0) + k * r.g; }
+    if (r.t === 'Income') inc[m] = (inc[m] || 0) + k * r.g;
+    if (r.t === 'Expense') { exp[m] = (exp[m] || 0) + k * r.g; const c = cats[r.c] ??= {}; c[m] = (c[m] || 0) + k * r.g; }
   };
   for (const op of queue) {
     if (op.kind === 'log') op.rows.forEach((r, i) => { add(r); rows.push({ ...r, op: op.id, state: op.state, id: op.id + '.' + i }); if (r.ev) done.add(r.ev); });
-    if (op.kind === 'amt') { const g = (zero[op.row]?.g ?? op.was.g); add({ ...op.was, g }, -1); add({ ...op.was, g: op.g }); zero[op.row] = { g: op.g, note: op.note, state: op.state }; }
+    if (op.kind === 'edit' && op.state !== 'stuck') {
+      // shown only while the row still holds what was edited; if rows moved, the change isn't drawn over another entry
+      const now = over[op.row] || M.byRow.get(op.row);
+      if (now && !differs(now, op.was).length) {
+        add(op.was, -1); add(op.to); over[op.row] = { ...op.to, state: op.state };
+        if (op.to.p && op.to.p !== op.was.p) { const e = fits(M.events, op.to.d).find(e => e.n === op.to.p && !done.has(e.id)); if (e) done.add(e.id); }
+      }
+    }
     if (op.kind === 'bill') extra.push({ id: op.id, d: op.r.d, n: op.r.n, g: -op.r.g, type: 'Expense', w: 30, k: 'exp', a: op.r.a, c: op.r.c, to: '', i: 0, op: op.id });
     if (op.kind === 'bud') { budgetNext[op.c] = op.g; if (op.d <= ym + '-01') budget[op.c] = op.g; }
   }
@@ -184,10 +214,10 @@ export function calc(M, queue) {
   let p = pool;
   const evs = M.events.concat(extra).filter(e => !done.has(e.id)).sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : (y.g > 0) - (x.g > 0)).map(e => ({ ...e, after: p = r2(p + e.g) }));
   return {
-    b, rows, zero, budget, budgetNext, evs, pool, ym,
+    b, rows, over, budget, budgetNext, evs, pool, ym,
     nw: r2(M.accounts.reduce((s, a) => s + (a.cls === 'Ext' ? 0 : b[a.n]), 0)),
-    inc: m => r2((M.inc[m] || 0) + (m === ym ? inc : 0)),
-    exp: m => r2((M.exp[m] || 0) + (m === ym ? exp : 0)),
+    inc: m => r2((M.inc[m] || 0) + (inc[m] || 0)),
+    exp: m => r2((M.exp[m] || 0) + (exp[m] || 0)),
     cat: (c, m) => r2((M.byCat['Expense|' + c]?.[m] || 0) + (cats[c]?.[m] || 0)),
   };
 }

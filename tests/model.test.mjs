@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { build, calc, forecast, planRows, billDue, toSerial, toIso, addMonths, r2 } from '../model.js';
+import { build, calc, edited, fits, forecast, planRows, billDue, toSerial, toIso, addMonths, r2 } from '../model.js';
 import { sample } from '../sample.js';
 const T = '2026-06-14', M = build(sample(T), T), cur = calc(M, []);
 
@@ -32,8 +32,8 @@ test('a paid item leaves the forecast without moving the month end', () => {
   assert.ok(!a.evs.some(x => x.id === e.id)); assert.equal(forecast(M, a)[0].close, forecast(M, cur)[0].close);
 });
 test('zeroing a row and restoring it cancel out', () => {
-  const r = M.ledger.find(x => x.t === 'Expense' && x.a === 'Main Bank' && x.d.startsWith('2026-06')), z = { id: 'z', kind: 'amt', state: 'wait', row: r.row, was: { ...r }, g: 0, note: 'n' };
-  assert.equal(calc(M, [z]).pool, r2(cur.pool + r.g)); assert.equal(calc(M, [z, { ...z, g: r.g, note: '' }]).pool, cur.pool);
+  const r = M.ledger.find(x => x.t === 'Expense' && x.a === 'Main Bank' && x.d.startsWith('2026-06')), z = { id: 'z', kind: 'edit', state: 'wait', row: r.row, was: r, to: { ...r, g: 0, note: 'n' } };
+  assert.equal(calc(M, [z]).pool, r2(cur.pool + r.g)); assert.equal(calc(M, [z, { ...z, was: z.to, to: r }]).pool, cur.pool);
 });
 
 test('credit still open follows the workbook when it is less than limit minus owed', () => {
@@ -43,4 +43,21 @@ test('credit still open follows the workbook when it is less than limit minus ow
   assert.deepEqual(build(raw, '2026-01-15').accounts.map(a => a.locked), [100, 0]);
   delete raw.debts;
   assert.deepEqual(build(raw, '2026-01-15').accounts.map(a => a.locked), [0, 0]);
+});
+test('a new date keeps the first one in Notes', () => {
+  const was = { ...M.ledger.at(-1), d: '2026-06-10', note: 'hi' }, a = edited(was, { ...was, d: '2026-06-12' }, T);
+  assert.equal(a.note, 'hi [re-dated in app 2026-06-14, was 2026-06-10]');
+  assert.match(edited(a, { ...a, d: '2026-06-13' }, T).note, /was 2026-06-10\]$/); assert.equal(edited(a, { ...a, d: '2026-06-10' }, T).note, 'hi');
+  assert.equal(edited(was, { ...a, d: '2026-06-10' }, T).note, 'hi'); assert.equal(edited(a, { ...a, g: 5 }, T).note, a.note);
+});
+test('an edit moves balances, and is not drawn over a different row', () => {
+  const was = M.ledger.findLast(r => r.t === 'Expense' && r.a === 'Main Bank'), e = { kind: 'edit', state: 'wait', row: was.row, was, to: { ...was, a: 'Wallet Cash', g: 10 } }, c = calc(M, [e]);
+  assert.equal(c.b['Main Bank'], r2(cur.b['Main Bank'] + was.g)); assert.equal(c.b['Wallet Cash'], r2(cur.b['Wallet Cash'] - 10)); assert.equal(c.exp(was.d.slice(0, 7)), r2(cur.exp(was.d.slice(0, 7)) - was.g + 10));
+  const off = calc(M, [{ ...e, row: was.row - 1 }]); assert.deepEqual(off.over, {}); assert.equal(off.pool, cur.pool);
+  assert.equal(calc(M, [e, { ...e, was: e.to, to: { ...e.to, g: 20 } }]).b['Wallet Cash'], r2(cur.b['Wallet Cash'] - 20));
+});
+test('a Plan ref edit clears the unpaid item it fits', () => {
+  const ev = M.events.find(e => e.n === 'Home loan'), was = M.ledger.findLast(r => r.t === 'Expense' && !r.p && r.d >= '2026-06-05'), c = calc(M, [{ kind: 'edit', state: 'wait', row: was.row, was, to: { ...was, p: ev.n } }]);
+  assert.ok(fits(M.events, was.d).some(e => e.id === ev.id)); assert.ok(cur.evs.some(e => e.id === ev.id)); assert.ok(!c.evs.some(e => e.id === ev.id));
+  assert.ok(!fits(M.events, '2026-06-16').some(e => e.id === ev.id)); assert.ok(!fits(M.events, '2026-05-20').some(e => e.id === ev.id));
 });

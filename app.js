@@ -1,4 +1,4 @@
-import { build, calc, forecast, planRows, billDue, r2, plus, days, addMonths } from './model.js';
+import { build, calc, forecast, planRows, billDue, fits, edited, differs, needs, TYPES, r2, plus, days, addMonths } from './model.js';
 import { client, signIn, signInRedirect, loadGoogle, googleReady, returned, revoke, appUrl, ApiError } from './sheets.js';
 import * as store from './store.js';
 import { ic } from './icons.js';
@@ -57,7 +57,7 @@ async function sync(quiet) {
     try {
       if (!M) await fetchAll(api);
       if (cfg.write && pass.write) for (const op of [...q]) {
-        if (op.state !== 'wait' || Date.now() - op.at < HOLD) continue;
+        if (!q.includes(op) || op.state !== 'wait' || Date.now() - op.at < HOLD) continue;
         op.busy = true;
         try { await api.send(op, M, saveQ); op.state = 'sent'; }
         catch (e) { if (!/^(check|bad|full|denied)$/.test(e.code)) throw e; op.state = 'stuck'; op.msg = e.message; }
@@ -104,7 +104,7 @@ function connect(write = cfg.write) {
   });
 }
 const push = op => { op = { id: uid(), at: Date.now(), state: cfg.demo ? 'sent' : 'wait', ...op }; q.push(op); saveQ(); draw(); if (!cfg.demo) setTimeout(() => sync(true), HOLD + 100); return op; };
-const cancel = op => { if (op.state === 'wait' && !op.row && !op.busy || cfg.demo) { q = q.filter(o => o !== op); saveQ(); draw(); } else toast('Already sent to the workbook. Open it in Ledger to zero it out.'); };
+const cancel = op => { if (op.state === 'wait' && !op.row && !op.busy || cfg.demo) { q = q.filter(o => o !== op); saveQ(); draw(); } else toast('Already sent to the workbook. Open it in Ledger to change it.'); };
 function log(rows, msg) { const op = push({ kind: 'log', rows }); toast(msg, ['Undo', () => cancel(op)]); }
 function toast(m, act) { clearTimeout(tt); $('toast').innerHTML = `<span>${esc(m)}</span>` + (act ? `<button>${esc(act[0])}</button>` : ''); $('toast').hidden = false; if (act) $('toast').querySelector('button').onclick = () => { $('toast').hidden = true; act[1](); }; tt = setTimeout(() => $('toast').hidden = true, act ? HOLD - 500 : 4500); }
 
@@ -145,7 +145,7 @@ function draw() {
   $('blist').innerHTML = ds.map(d => `<div class="day" id="d${d}">${wd(d)}<span>${sd(d)}</span></div><div class="card">${l.filter(e => e.d === d).map(bill).join('')}</div>`).join('') || '<p class="empty">Nothing scheduled.</p>';
   ledger(); hub(); const h = location.hash.slice(1); if (PG[h]) page(h);
 }
-const allRows = () => { const z = cur.zero; return cur.rows.slice().reverse().concat(M.recent.map(r => ({ ...r, id: 'r' + r.row, ...(z[r.row] || {}) }))).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0); };
+const allRows = () => { const z = cur.over; return cur.rows.slice().reverse().concat(M.recent.map(r => ({ ...r, id: 'r' + r.row, ...(z[r.row] || {}) }))).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0); };
 function ledger() {
   const s = $('q').value.trim().toLowerCase(), l = allRows().filter(r => (filt === 'All' || r.t === filt) && (!acctF || r.a === acctF || r.to === acctF) && (!s || [r.s, r.a, r.to, r.c, r.p, r.g, r.note].join(' ').toLowerCase().includes(s))), top = l.slice(0, shown);
   $('lf').innerHTML = (acctF ? `<button aria-pressed="true" data-clear="1">${esc(an(acctF))} ×</button>` : '') + ['All', 'Expense', 'Transfer', 'Income'].map(f => `<button data-f="${f}" aria-pressed="${f === filt}">${f}</button>`).join('');
@@ -345,22 +345,92 @@ function pay(id) {
 const ZERO = /\s*\[zeroed in app \S+, was (-?[\d.]+)\]/;
 function detail(id) {
   const r = allRows().find(x => x.id === id); if (!r) return; const m = rm(r), was = (r.note || '').match(ZERO), own = !!r.op;
-  const d = show(X_() + `<div class="mid" style="margin-top:-30px">${tile(m)}<h2>${esc(nice(r.s || m[2]))}</h2><div class="big">${cents(r.g)}</div></div><div class="card">${[['Date', wd(r.d) + ', ' + sd(r.d)], ['Type', r.t], ['Category', r.c], [r.to ? 'From' : 'Account', r.a], ['To', r.to], ['Plan ref', r.p], ['Notes', r.note], ['Ledger row', r.row]].filter(x => x[1]).map(x => `<div class="kv"><span>${x[0]}</span><b style="white-space:normal">${esc(x[1])}</b></div>`).join('')}</div>${/^(Expense|Transfer|Income)$/.test(r.t) && r.g > 0 ? '<button class="go" id="again">Log it again</button>' : ''}${own ? '<button class="go s" id="zero">Remove, it isn’t in the workbook yet</button>' : r.g || was ? `<button class="go s" id="zero">${r.g ? 'Zero it out, keep the row' : 'Restore the amount'}</button>` : ''}`);
+  const d = show(X_() + `<div class="mid" style="margin-top:-30px">${tile(m)}<h2>${esc(nice(r.s || m[2]))}</h2><div class="big">${cents(r.g)}</div></div><div class="card">${[['Date', wd(r.d) + ', ' + sd(r.d)], ['Type', r.t], ['Category', r.c], [r.to ? 'From' : 'Account', r.a], ['To', r.to], ['Plan ref', r.p], ['Notes', r.note], ['Ledger row', r.row]].filter(x => x[1]).map(x => `<div class="kv"><span>${x[0]}</span><b style="white-space:normal">${esc(x[1])}</b></div>`).join('')}</div><button class="go o" id="edit">Edit</button>${/^(Expense|Transfer|Income)$/.test(r.t) && r.g > 0 ? '<button class="go s" id="again">Log it again</button>' : ''}${own ? '<button class="go s" id="zero">Remove, it isn’t in the workbook yet</button>' : r.g || was ? `<button class="go s" id="zero">${r.g ? 'Zero it out, keep the row' : 'Restore the amount'}</button>` : ''}`);
+  $('edit').onclick = () => edit(r);
   if ($('again')) $('again').onclick = () => { d.close(); openAdd({ t: r.t, s: String(r.g), c: r.c, a: r.a, to: r.to, d: r.s }); };
   if ($('zero')) $('zero').onclick = () => {
     d.close(); if (own) return cancel(q.find(o => o.id === r.op));
-    const old = q.find(o => o.kind === 'amt' && o.row === r.row), base = M.ledger.find(x => x.row === r.row);
-    if (old) { if (old.state === 'wait' && !old.busy) { q = q.filter(o => o !== old); saveQ(); draw(); toast('Change undone'); } else toast('That row is still syncing. Try again in a moment.'); return; }
     const g = r.g ? 0 : +was[1], note = r.g ? ((r.note || '') + ` [zeroed in app ${T}, was ${r.g}]`).trim() : r.note.replace(ZERO, '').trim();
-    const op = push({ kind: 'amt', row: r.row, was: { ...base }, g, note }); toast(r.g ? 'Entry zeroed' : 'Amount restored', ['Undo', () => cancelAmt(op)]);
+    change(r.row, r, { ...r, g, note }, r.g ? 'Entry zeroed' : 'Amount restored');
   };
 }
-const cancelAmt = op => { if (op.state === 'wait' && !op.busy || cfg.demo) { q = q.filter(o => o !== op); saveQ(); draw(); } else toast('Already sent. Open the entry to change it back.'); };
-const opName = o => o.kind === 'log' ? o.rows.map(r => `${r.t}, ${nice(r.s || r.c || r.to)}, ${P(r.g)}`).join(' and ') : o.kind === 'amt' ? `Ledger row ${o.row}, amount ${P(o.g)}` : o.kind === 'bill' ? `Bill, ${o.r.n}, ${P(o.r.g)}` : `${cm(o.c)[2]} budget, ${P(o.g)}`;
+const LABEL = { d: 'Date', t: 'Type', c: 'Category', s: 'Description', a: 'Account', to: 'To account', g: 'Amount', p: 'Plan ref', note: 'Notes' };
+const only = r => ({ d: r.d, t: r.t, c: r.c, s: r.s, a: r.a, to: r.to, g: r.g, p: r.p, note: r.note || '' });
+// Queues a change to a workbook row. `seen` is the row as it was on screen; it must still be there when the change is sent.
+function change(row, seen, to, msg) {
+  const old = q.findLast(o => o.kind === 'edit' && o.row === row && o.state !== 'stuck'), open = old && !old.busy && (old.state === 'wait' || cfg.demo);
+  if (old?.busy) { toast('That entry is syncing. Try again in a moment.'); return false; }
+  // a change that hasn't been sent is folded into this one
+  const was = open ? old.was : only(seen), next = edited(was, only(to), T), before = q;
+  q = q.filter(o => !(o.kind === 'edit' && o.row === row && (o === old && open || o.state === 'stuck')));
+  let op; if (differs(was, next).length) op = push({ kind: 'edit', row, was, to: next }); else { saveQ(); draw(); }
+  toast(msg, ['Undo', () => {
+    if (op && (op.busy || op.state !== 'wait' && !cfg.demo)) return toast('Already sent. Open the entry to change it back.');
+    q = q.filter(o => o !== op); if (open && before.includes(old) && !q.includes(old)) q.push(old); saveQ(); draw();
+  }]);
+  return true;
+}
+function edit(r) {
+  const own = r.op && q.find(o => o.id === r.op), at = own ? +r.id.split('.').pop() : 0;
+  let p = r.p; const sel = (k, l, none) => `<select id="e-${k}">${none || !r[k] ? '<option value="">None</option>' : ''}${[...new Set([r[k], ...l])].filter(Boolean).map(v => `<option value="${esc(v)}" ${v === r[k] ? 'selected' : ''}>${esc(v)}&lrm;</option>`).join('')}</select>`;
+  const row = (k, x) => `<div class="kv" id="w-${k}"><label for="e-${k}">${LABEL[k]}</label>${x}</div>`, all = busyFirst(M.accounts.map(a => a.n));
+  const d = show(X_('Edit entry') + `<form id="ef"><div class="mid" style="padding-top:18px"><label>${r.g < 0 ? '−' : ''}₱<input id="e-g" class="amtin" inputmode="decimal" aria-label="Amount" value="${fmt(Math.abs(r.g)).slice(1)}"></label></div><div class="card ed">${row('d', `<input id="e-d" type="date" max="${r.d > T ? r.d : T}" value="${r.d}">`)}${row('t', sel('t', TYPES))}${row('c', sel('c', []))}${row('s', `<input id="e-s" autocomplete="off" placeholder="None" value="${esc(r.s)}">`)}${row('a', sel('a', all))}${row('to', sel('to', all))}<button type="button" class="kv" id="e-p"></button>${row('note', `<textarea id="e-note" rows="2" placeholder="None">${esc(r.note || '')}</textarea>`)}</div><div class="hint" id="eh"></div><button class="go o" id="esv">Save changes</button></form>`);
+  const el = k => $('e-' + k), KEYS = ['d', 't', 'c', 's', 'a', 'to', 'g', 'note'];
+  const cats = () => { const l = el('t').value === 'Income' ? M.incCats : M.expCats, v = el('c').value; el('c').innerHTML = [...new Set([el('t').value === r.t ? r.c : '', ...l])].map(c => `<option value="${esc(c)}" ${c === v ? 'selected' : ''}>${esc(c || 'None')}&lrm;</option>`).join(''); };
+  cats(); el('c').value = r.c; if (r.note?.startsWith('\n')) el('note').value = r.note;
+  // untouched boxes keep exactly what the workbook has
+  const init = Object.fromEntries(KEYS.map(k => [k, el(k).value]));
+  const read = () => {
+    const o = { ...only(r), p }; for (const k of KEYS) if (el(k).value !== init[k]) o[k] = k === 'g' ? num(el('g').value) * (r.g < 0 ? -1 : 1) : k === 'note' || k === 's' ? el(k).value.trim() : el(k).value;
+    if (o.t !== r.t) { const n = needs(o.t); if (!n.c) o.c = ''; if (!n.to) o.to = ''; }
+    return o;
+  };
+  const up = () => {
+    const o = read(), n = needs(o.t), ch = differs(only(r), o), on = k => ch.includes(k), acc = [o.a, o.to].filter(x => M.acct[x]); let h = '', bad = 0;
+    $('w-c').hidden = !n.c && !o.c; $('w-to').hidden = !n.to && !o.to;
+    el('p').innerHTML = `<span>Plan ref</span><b>${esc(p || 'None')}</b>`;
+    if (on('d') && (!o.d || o.d > T)) { h = 'Pick today or an earlier date'; bad = 2; }
+    else if (on('g') && !o.g) { h = 'Enter an amount. To cancel an entry, go back and zero it out.'; bad = 2; }
+    else if ((on('t') || on('a')) && !o.a) { h = 'Pick an account'; bad = 2; }
+    else if ((on('t') || on('to')) && n.to && !o.to) { h = 'Pick the account it goes to'; bad = 2; }
+    else if ((on('t') || on('c')) && n.c && !o.c) { h = 'Pick a category'; bad = 2; }
+    else if ((on('a') || on('to') || on('t')) && n.to && o.a === o.to) { h = 'Pick two different accounts'; bad = 2; }
+    else if ((on('d') || on('a') || on('to')) && acc.some(x => M.acct[x].open && o.d <= M.acct[x].open)) { h = 'The workbook ignores entries before this account’s opening date'; bad = 1; }
+    else if (on('p') && p) { const e = fits(M.events, o.d).find(e => e.n === p); h = e ? `Marks ${nice(p)}, ${sd(e.d)}, as ${e.g > 0 ? 'received' : 'paid'}` : 'No unpaid item with this name fits this date, so no bill is cleared'; }
+    else if (on('d') && !own) h = 'The original date is kept in Notes';
+    $('eh').textContent = h; $('eh').className = 'hint' + (bad ? ' low' : ''); $('esv').disabled = !ch.length || bad === 2;
+  };
+  d.oninput = e => { if (e.target === el('t')) { cats(); if (needs(el('t').value).c && el('t').value !== r.t && !el('c').value) el('c').selectedIndex = 0; } up(); }; up();
+  el('p').onclick = () => pickRef(p, read(), v => { p = v; up(); });
+  $('ef').onsubmit = e => {
+    e.preventDefault(); up(); if ($('esv').disabled) return; const o = read();
+    if (!own) { if (change(r.row, r, o, 'Entry updated')) d.close(); return; }
+    // an entry this phone hasn't sent yet is changed in place; if it went out meanwhile, its new row is changed
+    if (own.state === 'sent' && !cfg.demo) { if (own.row && change(own.row + at, r, o, 'Entry updated')) d.close(); return; }
+    if (own.busy || own.row || !q.includes(own)) return toast('That entry is syncing. Try again in a moment.');
+    const old = own.rows[at], ev = o.p === old.p ? old.ev : fits(M.events, o.d).find(e => e.n === o.p)?.id;
+    own.rows[at] = { ...o, ...(ev ? { ev } : {}) }; own.at = Date.now(); saveQ(); draw(); d.close(); toast('Entry updated'); if (!cfg.demo) setTimeout(() => sync(true), HOLD + 100);
+  };
+  document.activeElement.blur();
+}
+// Plan refs come from the workbook's own list. Unpaid items that fit the entry's date and direction are on top.
+function pickRef(on, o, done) {
+  const d = $('pick'), inn = o.t === 'Income' || o.t === 'Loan', near = []; for (const e of fits(M.events, o.d)) if (e.g > 0 === inn && !near.some(x => x.n === e.n) && M.planRefs.includes(e.n)) near.push(e);
+  near.sort((x, y) => (Math.abs(Math.abs(y.g) - Math.abs(o.g)) < .01) - (Math.abs(Math.abs(x.g) - Math.abs(o.g)) < .01));
+  const b = (n, s, v) => `<button class="li" data-v="${esc(n)}" aria-pressed="${n === on}"><div class="g"><b>${esc(n || 'None')}</b>${s ? `<small>${s}</small>` : ''}</div>${v ? `<div class="n">${v}</div>` : ''}</button>`;
+  d.innerHTML = X_('Plan ref') + `<div style="padding:14px 16px 0"><input id="rq" class="find" type="search" placeholder="Find a name" aria-label="Find a Plan ref" autocomplete="off"></div><div id="rl"></div><div class="end"></div>`;
+  const list = () => {
+    const s = $('rq').value.trim().toLowerCase(), hit = n => n.toLowerCase().includes(s), a = near.filter(e => hit(e.n)), z = M.planRefs.filter(n => hit(n) && !a.some(e => e.n === n)).sort((x, y) => x.localeCompare(y));
+    $('rl').innerHTML = (s ? '' : `<div class="card" style="margin-top:14px">${b('')}</div>`) + (a.length ? `<div class="lab">Unpaid and fits this date</div><div class="card">${a.map(e => b(e.n, 'Due ' + sd(e.d), P(Math.abs(e.g)))).join('')}</div>` : '') + (z.length ? `<div class="lab">All others</div><div class="card">${z.map(n => b(n)).join('')}</div>` : '') || '<p class="empty">No names match.</p>';
+    $('rl').querySelectorAll('[data-v]').forEach(x => x.onclick = () => { d.close(); done(x.dataset.v); });
+  };
+  $('rq').oninput = list; list(); d.showModal(); d.scrollTop = 0; $('rq').blur();
+}
+const opName = o => o.kind === 'log' ? o.rows.map(r => `${r.t}, ${nice(r.s || r.c || r.to)}, ${P(r.g)}`).join(' and ') : o.kind === 'edit' ? `Change to ${nice(o.was.s || o.was.c || o.was.t)}, ${sd(o.was.d)}: ${differs(o.was, o.to).map(k => LABEL[k].toLowerCase()).join(', ')}` : o.kind === 'bill' ? `Bill, ${o.r.n}, ${P(o.r.g)}` : `${cm(o.c)[2]} budget, ${P(o.g)}`;
 function review() {
   const l = q.filter(o => o.state !== 'sent');
-  const d = show(X_('Not in the workbook') + (l.length ? l.map(o => `<div class="card goal" style="margin-top:12px"><b>${esc(opName(o))}</b><p>${o.state === 'stuck' ? esc(o.msg || '') : cfg.write ? 'Goes in at the next sync' : 'Held on this phone'}</p><div class="row" style="margin-top:8px;justify-content:flex-start">${o.state === 'stuck' ? `<button class="mini" data-retry="${o.id}">Send as new</button>` : ''}<button class="mini" data-drop="${o.id}">Remove</button></div></div>`).join('') : '<p class="empty">Everything is in the workbook.</p>'));
-  d.querySelectorAll('[data-retry]').forEach(b => b.onclick = () => { const o = q.find(x => x.id === b.dataset.retry); if (o.kind !== 'amt') delete o.row; o.state = 'wait'; o.at = 0; saveQ(); draw(); review(); sync(); });
+  const d = show(X_('Not in the workbook') + (l.length ? l.map(o => `<div class="card goal" style="margin-top:12px"><b>${esc(opName(o))}</b><p>${o.state === 'stuck' ? esc(o.msg || '') : cfg.write ? 'Goes in at the next sync' : 'Held on this phone'}</p><div class="row" style="margin-top:8px;justify-content:flex-start">${o.state === 'stuck' ? `<button class="mini" data-retry="${o.id}">${o.kind === 'edit' ? 'Try again' : 'Send as new'}</button>` : ''}<button class="mini" data-drop="${o.id}">Remove</button></div></div>`).join('') : '<p class="empty">Everything is in the workbook.</p>'));
+  d.querySelectorAll('[data-retry]').forEach(b => b.onclick = () => { const o = q.find(x => x.id === b.dataset.retry); if (o.kind !== 'edit') delete o.row; o.state = 'wait'; o.at = 0; saveQ(); draw(); review(); sync(); });
   d.querySelectorAll('[data-drop]').forEach(b => b.onclick = () => { const o = q.find(x => x.id === b.dataset.drop); if (o.busy) return; q = q.filter(x => x !== o); saveQ(); draw(); review(); });
 }
 function turnOnWrite() {
@@ -475,7 +545,7 @@ for (const t of ['pointerdown', 'keydown', 'scroll']) addEventListener(t, () => 
 async function start() {
   if (cfg.demo) { raw = sample(T); M = build(raw, T); q = []; }
   else {
-    const s = await store.get('raw').catch(() => null); q = (await store.get('queue').catch(() => null)) || []; q.forEach(o => delete o.busy);
+    const s = await store.get('raw').catch(() => null); q = (await store.get('queue').catch(() => null)) || []; q.forEach(o => { delete o.busy; if (o.kind === 'amt') { o.to = { ...o.was, g: o.g, note: o.note }; o.kind = 'edit'; } });
     if (s?.raw) { raw = s.raw; rawAt = s.at; M = build(raw, T); }
     pass = pass || await store.get('pass').catch(() => null) || null;
   }

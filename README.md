@@ -21,6 +21,7 @@ First-time setup is in [SETUP.md](SETUP.md).
 - Until "Save entries to the workbook" is on, the app asks Google for read-only access.
 - An entry waits 6 seconds (so Undo works), then goes in the first blank Ledger row, columns A to I only. The app reads the row back to check it.
 - The target row is saved on the phone before writing. If the reply is lost, the retry looks at that row first, so an entry isn't added twice. If the row holds something else, the app stops and asks.
+- Editing an entry writes only the cells that changed. The app reads the row first, and if it no longer holds what was on screen (edited, sorted or moved), nothing is written and the app asks for a check. A new date keeps the original one in Notes.
 - Ledger rows are never deleted. "Zero it out" sets the amount to 0 and keeps the old amount in Notes.
 - The Google pass lasts about an hour and stays on the phone. The Face ID lock hides the screen; it doesn't encrypt the stored copy.
 - A push to `main` reaches phones by itself. The open app checks every 3 minutes and each time it comes to the front, then reloads only when nothing is open, being typed or being sent.
