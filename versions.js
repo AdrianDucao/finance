@@ -1,7 +1,7 @@
 // Every version, newest first. The app and CHANGELOG.md both come from this list:
 // add an entry here, then run `npm run changelog`.
 export const VERSIONS = [
-  { v: '1.8', d: '2026-12-24', commit: '', what: [
+  { v: '1.8', d: '2026-12-24', commit: '19d709c', what: [
     "Settings has a What changed page that lists every version.",
     "The message after an update has a What's new button.",
   ] },

@@ -2,7 +2,7 @@
 
 Newest first. Times are Manila. The code in brackets is the commit that holds each version. This file is made from `versions.js`.
 
-## 1.8 (2026-12-24)
+## 1.8 (2026-12-24) [`19d709c`](https://github.com/AdrianDucao/finance/tree/19d709c)
 - Settings has a What changed page that lists every version.
 - The message after an update has a What's new button.
 
