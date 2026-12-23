@@ -33,12 +33,12 @@ The ranges are listed at the top of `model.js`. Inserting columns or moving rows
 
 ## Versions
 
-Every release gets a number, an entry in `CHANGELOG.md` and a tag. To release: raise `VERSION` in `app.js`, add the entry, push to `main`, then tag that commit (`git tag -a v1.8 -m "1.8"` and `git push origin v1.8`).
+Every release gets a number and an entry in `CHANGELOG.md` with its commit. To release: raise `VERSION` in `app.js`, add the entry and push to `main`. Then add that commit's ID to the entry.
 
 To go back, publish the old code as a new version, so nothing is lost from the history:
 
 1. Send any entries waiting on the phone first. An older version may not understand newer ones.
-2. `git rm -rq . && git checkout v1.5 -- .`, then `git checkout HEAD -- CHANGELOG.md README.md tests/version.test.mjs`.
+2. `git rm -rq . && git checkout <commit> -- .` with the commit from the changelog, then `git checkout HEAD -- CHANGELOG.md README.md tests/version.test.mjs`.
 3. Set `VERSION` in `app.js` to the next new number (add the line if the old code has none), add a changelog entry that says what was restored, run the tests and push.
 
 Going back changes the app only. Entries already written to the workbook stay; use the workbook's own version history for those. Versions before 1.3 don't update themselves, so keep `sw.js` and the "new versions" part of `app.js` if you go back that far.
