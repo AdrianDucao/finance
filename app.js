@@ -26,10 +26,13 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 /* ---------- state ---------- */
 const HOLD = 6000; // undo window before an entry is sent
 let cfg = { client: '', book: '', demo: false, write: false, hide: false, lock: '', floor: 5000 };
-let raw = null, rawAt = 0, M = null, q = [], pass = null, busy = false, problem = '', cur, line, filt = 'All', acctF = '', shown = 120, tt, pk = null, aseg = 'Cash';
+let raw = null, rawAt = 0, M = null, q = [], pass = null, busy = false, problem = '', cur, line, filt = 'All', acctF = '', shown = 120, catF = '', monF = '', tt, pk = null, aseg = 'Cash';
 let add = { t: 'Expense', s: '', c: '', a: '', to: '' }, cfM = 11, fR = 6, fS = 2, wi = { n: '', g: 0, m: 0, k: 1 }, shock = [1, 0, 0], from = 'more';
 const saveCfg = () => localStorage.setItem('finance.cfg', JSON.stringify(cfg)), saveQ = () => cfg.demo ? Promise.resolve() : store.set('queue', q);
 const signedIn = () => pass && pass.until > Date.now();
+// Same screens everywhere. From 1000px wide the page gets a sidebar and roomier layouts (desk.css and the desktop part below).
+const big = matchMedia('(min-width:1000px)'), wide = () => big.matches, touch = matchMedia('(pointer:coarse)').matches;
+const DEV = touch ? 'phone' : 'computer', TAP = touch ? 'Tap' : 'Click', BIO = touch ? 'Face ID' : 'Touch ID or Windows Hello';
 const HOR = 39, END = () => plus(T, HOR);
 
 /* ---------- names, icons ---------- */
@@ -89,9 +92,9 @@ function status() {
   let t = 'Synced', c = '';
   if (cfg.demo) { t = 'Sample data'; c = 'need'; }
   else if (busy) t = 'Syncing';
-  else if (!signedIn()) { t = navigator.onLine ? 'Tap to sync' : 'Offline'; c = 'off'; }
+  else if (!signedIn()) { t = navigator.onLine ? TAP + ' to sync' : 'Offline'; c = 'off'; }
   else if (problem) { t = 'Try again'; c = 'off'; }
-  if (!cfg.demo && w && !busy) { t = cfg.write ? w + ' to send' : w + ' on phone only'; c = signedIn() && !problem ? 'need' : 'off'; }
+  if (!cfg.demo && w && !busy) { t = cfg.write ? w + ' to send' : w + ' on ' + DEV + ' only'; c = signedIn() && !problem ? 'need' : 'off'; }
   s.className = 'pill ' + c; s.textContent = t;
   const k = stuck();
   $('alert').innerHTML = k.length ? `<div class="say w">${k.length} ${k.length === 1 ? 'entry needs' : 'entries need'} a check.<button data-stuck>See what happened</button></div>` : '';
@@ -99,7 +102,7 @@ function status() {
 }
 // Always called from a tap, so iOS allows the Google window
 function connect(write = cfg.write) {
-  if (!googleReady()) { loadGoogle().then(() => toast('Ready. Tap once more to sign in.'), e => toast(e.message)); return Promise.resolve(false); }
+  if (!googleReady()) { loadGoogle().then(() => toast('Ready. ' + TAP + ' once more to sign in.'), e => toast(e.message)); return Promise.resolve(false); }
   return signIn(cfg.client, write).then(async p => { pass = p; problem = ''; await store.set('pass', p); sync(); return true; }, e => {
     toast(e.message, e.code === 'popup' || e.code === 'closed' ? ['Other way', () => signInRedirect(cfg.client, write)] : null); return false;
   });
@@ -117,7 +120,7 @@ const smooth = p => p.slice(1).reduce((d, [x, y], i) => { const [a, b] = p[i], m
 const niceTop = (v, f) => Math.max(v, f * 1.2, 1);
 function chart() {
   const w = $('chart').clientWidth; if (!w || !line) return;
-  const h = 176, n = line.length - 1, mx = niceTop(Math.max(...line.map(p => p[1])), cfg.floor), mn = Math.min(0, ...line.map(p => p[1]));
+  const h = $('chart').clientHeight || 176, n = line.length - 1, mx = niceTop(Math.max(...line.map(p => p[1])), cfg.floor), mn = Math.min(0, ...line.map(p => p[1]));
   const X = i => i / n * (w - 26), Y = v => h - 14 - (v - mn) / (mx - mn) * (h - 44), pt = line.map(([i, v]) => [X(i), Y(v)]), d = smooth(pt) + 'H' + w, lo = line.reduce((a, b) => b[1] < a[1] ? b : a), s = pk === null ? line[0] : line[pk], x = Math.max(9, Math.min(w - 9, X(s[0]))), y = Y(s[1]);
   $('pool').innerHTML = cents(pk ? s[1] : cur.pool); $('when').textContent = pk ? 'Planned for ' + wd(plus(T, pk)).slice(0, 3) + ', ' + sd(plus(T, pk)) : 'Spending pool';
   $('low').innerHTML = lo[1] < cfg.floor ? `<span class="low">Dips to ${P(lo[1])} on ${sd(plus(T, lo[0]))}</span>` : `Never below ${P(lo[1])} through ${sd(END())}`;
@@ -125,7 +128,7 @@ function chart() {
   $('chart').innerHTML = `<defs><linearGradient id="gr" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ff5a1f" stop-opacity=".34"/><stop offset="1" stop-color="#ff5a1f" stop-opacity="0"/></linearGradient></defs><path d="${d}V${h}H0z" fill="url(#gr)"/><path d="M0 ${Y(cfg.floor)}H${w}" stroke="var(--mut)" stroke-width="1.2" stroke-dasharray="2 5" stroke-linecap="round"/><text x="${w - 20}" y="${Y(cfg.floor) - 6}" text-anchor="end" font-size="13" fill="var(--mut)">${P0(cfg.floor)} floor</text><path d="${d}" fill="none" stroke="#ff5a1f" stroke-width="3" stroke-linecap="round"/>${pk !== null ? `<path d="M${x} 6V${h}" stroke="var(--ink)" stroke-width="1.2"/>` : ''}<circle cx="${x}" cy="${y}" r="7" fill="#ff5a1f" stroke="var(--bg)" stroke-width="3"/>`;
 }
 const bill = e => { const l = days(T, e.d); return `<button class="li" data-ev="${esc(e.id)}">${tile(em(e))}<div class="g"><b>${esc(nice(e.n))}</b><small>${opens(e) ? (l < 0 ? 'Was due ' + sd(e.d) : l === 0 ? 'Today' : l === 1 ? 'Tomorrow' : 'In ' + l + ' days') : 'Log from ' + sd(plus(e.d, -e.w))}</small></div><div class="n ${e.g > 0 ? 'in' : ''}">${e.g > 0 ? '+' : ''}${P(Math.abs(e.g))}<small class="${e.after < cfg.floor ? 'low' : ''}">${P(e.after)} left</small></div></button>`; };
-const lrow = r => { const z = !r.g, m = rm(r), neg = r.g < 0; return `<button class="li ${z ? 'void' : ''}" data-row="${esc(r.id)}">${tile(m)}<div class="g"><b>${esc(nice(r.s || m[2]))}</b><small>${esc(an(r.a))}${r.to ? ' to ' + esc(an(r.to)) : r.s && r.t !== 'Adjustment' ? ', ' + esc(m[2]) : ''}</small></div><div class="n ${r.t === 'Income' || r.t === 'Expense' && neg ? 'in' : ''}">${z ? '' : r.t === 'Expense' ? (neg ? '+' : '−') : r.t === 'Income' ? '+' : neg ? '−' : ''}${P(Math.abs(r.g))}${r.state && r.state !== 'sent' ? `<small class="low">${r.state === 'stuck' ? 'Check' : 'On phone'}</small>` : ''}</div></button>`; };
+const lrow = r => { const z = !r.g, m = rm(r), neg = r.g < 0; return `<button class="li ${z ? 'void' : ''}" data-row="${esc(r.id)}">${tile(m)}<div class="g"><b>${esc(nice(r.s || m[2]))}</b><small>${esc(an(r.a))}${r.to ? ' to ' + esc(an(r.to)) : r.s && r.t !== 'Adjustment' ? ', ' + esc(m[2]) : ''}</small></div><div class="n ${r.t === 'Income' || r.t === 'Expense' && neg ? 'in' : ''}">${z ? '' : r.t === 'Expense' ? (neg ? '+' : '−') : r.t === 'Income' ? '+' : neg ? '−' : ''}${P(Math.abs(r.g))}${r.state && r.state !== 'sent' ? `<small class="low">${r.state === 'stuck' ? 'Check' : 'On ' + DEV}</small>` : ''}</div></button>`; };
 function accts() {
   const cash = aseg === 'Cash', s = cash ? 1 : -1, l = M.accounts.filter(a => a.cls === (cash ? 'Cash' : 'Card') && (Math.abs(B(a.n)) > .004 || a.pool || M.cards.some(c => c.n === a.n))).sort((a, b) => (b.pool - a.pool) || Math.abs(B(b.n)) - Math.abs(B(a.n)));
   $('atot').textContent = (cash ? 'Cash ' : 'Cards ') + P(sum(l.map(a => s * B(a.n))));
@@ -144,12 +147,14 @@ function draw() {
   const ds = [...new Set(l.map(e => e.d))];
   $('days').innerHTML = ds.map(d => `<button data-day="${d}" class="${l.some(e => e.d === d && e.g > 0) ? 'p' : ''}" aria-label="${sd(d)}"><small>${wd(d).slice(0, 3)}</small>${+d.slice(8)}<u></u></button>`).join('');
   $('blist').innerHTML = ds.map(d => `<div class="day" id="d${d}">${wd(d)}<span>${sd(d)}</span></div><div class="card">${l.filter(e => e.d === d).map(bill).join('')}</div>`).join('') || '<p class="empty">Nothing scheduled.</p>';
+  if (wide()) { calendar(); homeDesk(); }
   ledger(); hub(); const h = location.hash.slice(1); if (PG[h]) page(h);
 }
 const allRows = () => { const z = cur.over; return cur.rows.slice().reverse().concat(M.recent.map(r => ({ ...r, id: 'r' + r.row, ...(z[r.row] || {}) }))).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0); };
 function ledger() {
-  const s = $('q').value.trim().toLowerCase(), l = allRows().filter(r => (filt === 'All' || r.t === filt) && (!acctF || r.a === acctF || r.to === acctF) && (!s || [r.s, r.a, r.to, r.c, r.p, r.g, r.note].join(' ').toLowerCase().includes(s))), top = l.slice(0, shown);
+  const s = $('q').value.trim().toLowerCase(), l = allRows().filter(r => (filt === 'All' || r.t === filt) && (!acctF || r.a === acctF || r.to === acctF) && (!wide() || (!catF || r.c === catF) && (!monF || r.d.startsWith(monF))) && (!s || [r.s, r.a, r.to, r.c, r.p, r.g, r.note].join(' ').toLowerCase().includes(s))), top = l.slice(0, shown);
   $('lf').innerHTML = (acctF ? `<button aria-pressed="true" data-clear="1">${esc(an(acctF))} ×</button>` : '') + ['All', 'Expense', 'Transfer', 'Income'].map(f => `<button data-f="${f}" aria-pressed="${f === filt}">${f}</button>`).join('');
+  if (wide()) return ledgerTable(l, top);
   const by = new Map(); for (const r of top) by.has(r.d) ? by.get(r.d).push(r) : by.set(r.d, [r]);
   $('llist').innerHTML = [...by].map(([d, x]) => { const sp = sum(x.filter(r => r.t === 'Expense').map(r => r.g)); return `<div class="day">${d === T ? 'Today' : wd(d) + ', ' + sd(d)}<span>${sp ? P(sp) + ' spent' : ''}</span></div><div class="card">${x.map(lrow).join('')}</div>`; }).join('') + (l.length > shown ? `<p class="foot"><button data-more>Show older entries</button></p>` : '') || '<p class="empty">No entries match.</p>';
 }
@@ -162,7 +167,7 @@ function view() {
   if (!sub) from = v === 'home' ? 'home' : 'more';
   $('s-page').hidden = !sub; if (sub) { $('pbody').innerHTML = ''; page(h); }
   V.forEach(s => $('s-' + s).hidden = sub || s !== v);
-  $('tabs').innerHTML = [['home', 'home', 'Home'], ['bills', 'cal', 'Bills'], ['forecast', 'trend', 'Forecast'], ['ledger', 'list', 'Ledger'], ['more', 'grid', 'More']].map(t => `<a href="#${t[0]}" ${t[0] === tab ? 'aria-current="page"' : ''}>${ic(t[1])}${t[2]}</a>`).join('');
+  if (wide()) sidebar(sub ? h : v); else $('tabs').innerHTML = [['home', 'home', 'Home'], ['bills', 'cal', 'Bills'], ['forecast', 'trend', 'Forecast'], ['ledger', 'list', 'Ledger'], ['more', 'grid', 'More']].map(t => `<a href="#${t[0]}" ${t[0] === tab ? 'aria-current="page"' : ''}>${ic(t[1])}${t[2]}</a>`).join('');
   $('main').scrollTop = 0; if (v === 'home' && !sub) chart();
 }
 const go = v => { if (location.hash === '#' + v) view(); else location.hash = v; };
@@ -176,7 +181,7 @@ const prog = (p, hot) => `<div class="pr"><i style="width:${Math.max(p > 0 ? 2 :
 const seg = (a, on, k) => `<div class="seg" style="margin:16px 16px 0">${a.map((x, i) => `<button data-${k}="${i}" aria-pressed="${i === on}">${x}</button>`).join('')}</div>`;
 function area(v, l, o = {}) {
   if (v.length < 2) return '';
-  const w = Math.min($('app').clientWidth, 430), h = 170, mx = Math.max(...v, o.max ?? -1e12), mn = Math.min(...v, o.min ?? 1e12), X = i => 20 + i / (v.length - 1) * (w - 40), Y = x => h - 12 - (x - mn) / (mx - mn || 1) * (h - 34), p = v.map((x, i) => [X(i), Y(x)]), d = smooth(p), k = o.dot ?? v.length - 1;
+  const w = chartW(), h = wide() ? 240 : 170, mx = Math.max(...v, o.max ?? -1e12), mn = Math.min(...v, o.min ?? 1e12), X = i => 20 + i / (v.length - 1) * (w - 40), Y = x => h - 12 - (x - mn) / (mx - mn || 1) * (h - 34), p = v.map((x, i) => [X(i), Y(x)]), d = smooth(p), k = o.dot ?? v.length - 1;
   return `<svg class="ar" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(o.alt || '')}"><defs><linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ff5a1f" stop-opacity=".3"/><stop offset="1" stop-color="#ff5a1f" stop-opacity="0"/></linearGradient></defs><path d="${d}V${h}H20z" fill="url(#ga)"/>${o.floor !== undefined ? `<path d="M20 ${Y(o.floor)}H${w - 20}" stroke="var(--mut)" stroke-width="1.2" stroke-dasharray="2 5" stroke-linecap="round"/>` : ''}<path d="${d}" fill="none" stroke="#ff5a1f" stroke-width="3" stroke-linecap="round"/><circle cx="${p[k][0]}" cy="${p[k][1]}" r="7" fill="#ff5a1f" stroke="var(--bg)" stroke-width="3"/></svg><div class="cap">${l.map(x => `<span>${x}</span>`).join('')}</div>`;
 }
 const FC = () => forecast(M, cur);
@@ -190,7 +195,7 @@ const billed = a => +M.cards.some(c => c.n === a.n); // has an automatic bill
 const nextOf = n => cur.evs.find(e => (e.k === 'card' || e.k === 'loan') && e.to === n);
 
 function fdraw() {
-  const f = FC(), w = Math.min($('app').clientWidth, 430), h = 268, a = [cur.pool, ...f.slice(0, fR).map(x => x.close)], b = [cur.pool, ...f.slice(0, fR).map(x => x.day)]; fS = Math.min(fS, fR - 1);
+  const f = FC(), w = chartW(), h = wide() ? 360 : 268, a = [cur.pool, ...f.slice(0, fR).map(x => x.close)], b = [cur.pool, ...f.slice(0, fR).map(x => x.day)]; fS = Math.min(fS, fR - 1);
   const s = f[fS];
   $('fh').innerHTML = `<div class="hero"><p>End of ${mLong(s.m)}</p><div class="fk"><div><div class="big">${P0(s.close)}</div><p><u></u>Scheduled only</p></div><div><div class="big ${s.day < 0 ? 'low' : ''}">${P0(s.day)}</div><p><u class="k"></u>With everyday</p></div></div></div>`;
   const hi = Math.max(...a, ...b, cfg.floor * 2, 1000), lo = Math.min(0, ...b, ...a), sp = [250, 500, 1e3, 2e3, 5e3, 1e4, 2e4, 25e3, 5e4, 1e5, 2e5, 5e5, 1e6].find(s => (hi - lo) / s <= 5) || 1e7, t1 = Math.ceil(hi / sp) * sp, t0 = Math.floor(lo / sp) * sp, X = i => 54 + i / fR * (w - 74), Y = v => 12 + (t1 - v) / (t1 - t0) * (h - 44);
@@ -217,7 +222,7 @@ const R_ = {
   },
   budget() {
     const l = catsOf(cur.ym).map(c => [c, cur.cat(c, cur.ym), cur.budget[c] || 0]), on = l.filter(x => x[2] > 0).sort((a, b) => b[1] / b[2] - a[1] / a[2]), no = l.filter(x => !x[2] && x[1] > 0).sort((a, b) => b[1] - a[1]), b = sum(on.map(x => x[2])), s = cur.exp(cur.ym), d = r2(b - s), mn = LM[mi(T)];
-    return tot(d < 0 ? 'Over budget in ' + mn : 'Left to spend in ' + mn, cents(Math.abs(d)), `${P0(s)} spent of ${P0(b)}`) + `<div style="padding:16px 20px 0">${prog(s / (b || 1) * 100, 1)}</div>` + head('Budgeted') + card(on.map(([c, v, x]) => li(tile(cm(c)), cm(c)[2], prog(v / x * 100, v > x), v > x ? `<span class="low">${P0(v - x)} over</span>` : P0(x - v) + ' left', 'of ' + P0(x) + soon(c), `data-bud="${esc(c)}"`)).join('')) + (no.length ? head('No budget yet') + card(no.map(([c, v]) => li(tile(cm(c)), cm(c)[2], cur.budgetNext[c] ? soon(c).slice(2) : 'Tap to set one', P(v), '', `data-bud="${esc(c)}"`)).join('')) : '');
+    return tot(d < 0 ? 'Over budget in ' + mn : 'Left to spend in ' + mn, cents(Math.abs(d)), `${P0(s)} spent of ${P0(b)}`) + `<div style="padding:16px 20px 0">${prog(s / (b || 1) * 100, 1)}</div>` + head('Budgeted') + card(on.map(([c, v, x]) => li(tile(cm(c)), cm(c)[2], prog(v / x * 100, v > x), v > x ? `<span class="low">${P0(v - x)} over</span>` : P0(x - v) + ' left', 'of ' + P0(x) + soon(c), `data-bud="${esc(c)}"`)).join('')) + (no.length ? head('No budget yet') + card(no.map(([c, v]) => li(tile(cm(c)), cm(c)[2], cur.budgetNext[c] ? soon(c).slice(2) : TAP + ' to set one', P(v), '', `data-bud="${esc(c)}"`)).join('')) : '');
   },
   goals() {
     const av = avgLeft();
@@ -245,7 +250,7 @@ const R_ = {
   },
   prefs() {
     const sw = (k, n, s, on = cfg[k]) => `<button class="li" data-set="${k}" role="switch" aria-checked="${!!on}"><div class="g"><b>${n}</b><small>${s}</small></div><span class="sw"></span></button>`, w = waiting().length;
-    return (cfg.demo ? '' : head('Workbook') + card(sw('write', 'Save entries to the workbook', cfg.write ? 'New entries go to your Ledger a few seconds after you save them' : 'Off. The app can only read, and entries stay on this phone') + li('', signedIn() ? 'Signed in' : 'Not signed in', signedIn() ? 'Google’s pass lasts until ' + new Date(pass.until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : 'Google asks again about once an hour', `<span class="mini">${signedIn() ? 'Sync now' : 'Sign in'}</span>`, '', 'data-sync') + (w ? li('', w + (w === 1 ? ' entry' : ' entries') + ' on this phone', 'Not in the workbook yet', '<span class="mini">Review</span>', '', 'data-stuck') : ''))) + head('Privacy') + card(sw('hide', 'Hide amounts', 'Covers every balance on screen') + (window.PublicKeyCredential ? sw('lock', 'Unlock with Face ID', 'Asks each time you open the app') : '')) + head('Your floor') + `<div class="card"><div class="li"><div class="g"><b>${P0(cfg.floor)}</b><small>The pool should never go below this</small></div><button class="x" data-fl="-1000" aria-label="Lower">−</button><button class="x" data-fl="1000" aria-label="Raise">+</button></div></div>` + head('About') + card(li('', 'Version ' + VERSION, 'Released ' + sd(VERSIONS[0].d), '<span class="mini">What changed</span>', '', 'data-ver')) + `<p class="foot">${cfg.demo ? '<button data-reset>Leave the sample and set up</button>' : '<button data-copy>Copy my setup</button><br><button data-redir>Sign in without the pop-up window</button><br><button data-reset>Sign out and clear this phone</button>'}</p>`;
+    return (cfg.demo ? '' : head('Workbook') + card(sw('write', 'Save entries to the workbook', cfg.write ? 'New entries go to your Ledger a few seconds after you save them' : 'Off. The app can only read, and entries stay on this ' + DEV) + li('', signedIn() ? 'Signed in' : 'Not signed in', signedIn() ? 'Google’s pass lasts until ' + new Date(pass.until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : 'Google asks again about once an hour', `<span class="mini">${signedIn() ? 'Sync now' : 'Sign in'}</span>`, '', 'data-sync') + (w ? li('', w + (w === 1 ? ' entry' : ' entries') + ' on this ' + DEV, 'Not in the workbook yet', '<span class="mini">Review</span>', '', 'data-stuck') : ''))) + head('Privacy') + card(sw('hide', 'Hide amounts', 'Covers every balance on screen') + (window.PublicKeyCredential ? sw('lock', 'Unlock with ' + BIO, 'Asks each time you open the app') : '')) + head('Your floor') + `<div class="card"><div class="li"><div class="g"><b>${P0(cfg.floor)}</b><small>The pool should never go below this</small></div><button class="x" data-fl="-1000" aria-label="Lower">−</button><button class="x" data-fl="1000" aria-label="Raise">+</button></div></div>` + head('About') + card(li('', 'Version ' + VERSION, 'Released ' + sd(VERSIONS[0].d), '<span class="mini">What changed</span>', '', 'data-ver')) + `<p class="foot">${cfg.demo ? '<button data-reset>Leave the sample and set up</button>' : '<button data-copy>Copy my setup</button><br><button data-redir>Sign in without the pop-up window</button><br><button data-reset>Sign out and clear this ' + DEV + '</button>'}</p>`;
   },
 };
 const catsOf = m => [...new Set([...M.expCats, ...Object.keys(M.byCat).filter(k => k.startsWith('Expense|') && M.byCat[k][m]).map(k => k.slice(8))])].filter(Boolean);
@@ -266,11 +271,60 @@ function hub() {
 }
 function page(p) {
   if (!M && p !== 'prefs') return;
-  const op = [...document.querySelectorAll('#pbody details')].map(d => d.open); $('pt').textContent = PG[p]; $('pbody').innerHTML = R_[p](); document.querySelectorAll('#pbody details').forEach((d, i) => d.open = op[i] || false);
-  const fo = p === 'forecast'; $('bk').hidden = fo; $('pt').className = fo ? 'h1' : '';
+  const op = [...document.querySelectorAll('#pbody details')].map(d => d.open); $('pt').textContent = PG[p]; $('pbody').innerHTML = R_[p](); document.querySelectorAll('#pbody details').forEach((d, i) => d.open = op[i] ?? wide());
+  const fo = p === 'forecast'; $('bk').hidden = fo || wide(); $('pt').className = fo || wide() ? 'h1' : ''; if (wide()) columns(p);
   if (fo) { fdraw(); const g = $('fg'), mv = e => { const b = g.getBoundingClientRect(), i = Math.max(0, Math.min(fR - 1, Math.round((e.clientX - b.left - 54) / (b.width - 74) * fR) - 1)); if (i !== fS) { fS = i; fdraw(); } }; g.onpointerdown = mv; g.onpointermove = e => { if (e.pointerType === 'mouse' || e.buttons) mv(e); }; }
   if (p === 'whatif') { const g = $('wg'); g.onchange = () => { wi.g = Math.max(0, num(g.value)); wi.n = ''; page(p); }; const o = $('wm').querySelector('[aria-pressed=true]'); if (o) $('wm').scrollLeft = o.offsetLeft - $('wm').offsetLeft - 120; }
 }
+
+/* ---------- desktop layout ---------- */
+const chartW = () => wide() ? Math.max(320, Math.floor(($('pbody').clientWidth - 24) * .6)) : Math.min($('app').clientWidth, 430);
+const MENU = [['', [['home', 'home', 'Home'], ['bills', 'cal', 'Bills'], ['forecast', 'trend', 'Forecast'], ['ledger', 'list', 'Ledger']]], ['Money', [['accounts', 'bank'], ['cashflow', 'swap'], ['budget', 'tag'], ['debts', 'card'], ['goals', 'star']]], ['Plan', [['whatif', 'loop'], ['safety', 'shield'], ['year', 'book'], ['prefs', 'tool']]]];
+function sidebar(on) {
+  $('tabs').innerHTML = MENU.map(([h, l]) => (h ? `<h3>${h}</h3>` : '') + l.map(([k, i, n]) => `<a href="#${k}" ${k === on ? 'aria-current="page"' : ''}>${ic(i)}${n || PG[k]}</a>`).join('')).join('');
+}
+// The sync button lives in the sidebar on a computer and in the Home header on a phone
+const place = () => (wide() ? $('side') : document.querySelector('#s-home .bar')).append($('sync'));
+// Splits a page into two columns at its headings
+function columns(p) {
+  const b = $('pbody'), groups = [[]], two = { accounts: 1, cashflow: 1, forecast: 1, whatif: 1 }[p];
+  for (const n of [...b.children]) { if (n.classList.contains('sec') || p === 'whatif' && n.classList.contains('verdict')) groups.push([]); groups[groups.length - 1].push(n); }
+  const box = c => { const d = document.createElement('div'); d.className = c; return d; }, gs = groups.filter(g => g.length).map(g => { const d = box('grp'); d.append(...g); return d; });
+  const lead = p === 'prefs' ? null : gs.shift(), L = box('col'), R = box('col'), row = box('cols' + (two ? ' split' : ''));
+  row.append(L, R); b.append(...(two ? [] : [lead || '']), row);
+  if (two) { L.append(lead); R.append(...gs); } else for (const g of gs) (R.offsetHeight < L.offsetHeight ? R : L).append(g);
+}
+function homeDesk() {
+  $('dlook').innerHTML = look().map(x => `<button class="look" data-go="${x[0]}">${tile([x[1], x[2]])}<span><b>${esc(x[3])}</b><small>${esc(x[4])}</small></span></button>`).join('');
+  $('drec').innerHTML = allRows().filter(r => r.d <= T).slice(0, 8).map(lrow).join('') || '<p class="empty">Nothing here yet.</p>';
+}
+function calendar() {
+  const l = near(), first = plus(T, -new Date(T + 'T00:00:00Z').getUTCDay()), n = Math.ceil((days(first, END()) + 1) / 7) * 7; let h = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => `<div class="dow">${d}</div>`).join('');
+  for (let i = 0; i < n; i++) {
+    const d = plus(first, i), x = l.filter(e => d === T ? e.d <= T : e.d === d && d > T), last = x[x.length - 1];
+    h += `<div class="cell ${d < T || d > END() ? 'out' : ''} ${d === T ? 'now' : ''}"><div class="cd"><span>${+d.slice(8) === 1 || !i ? MO[mi(d)] + ' ' : ''}${+d.slice(8)}</span>${last ? `<small class="${last.after < cfg.floor ? 'low' : ''}" title="Pool at the end of the day">${P0(last.after)}</small>` : ''}</div>${x.map(e => `<button class="ev ${e.g > 0 ? 'inc' : ''}" data-ev="${esc(e.id)}" title="${esc(nice(e.n))}, ${P(Math.abs(e.g))}${e.d < T ? ', was due ' + sd(e.d) : ''}"><span>${esc(nice(e.n))}</span><b>${e.g > 0 ? '+' : ''}${P0(Math.abs(e.g))}</b></button>`).join('')}</div>`;
+  }
+  $('cal').innerHTML = h;
+}
+function ledgerTable(l, top) {
+  const all = allRows(), opt = (v, on, t = v) => `<option value="${esc(v)}" ${v === on ? 'selected' : ''}>${esc(t)}</option>`, uniq = f => [...new Set(all.flatMap(f))].filter(Boolean);
+  const pickOne = (id, name, v, list, t) => `<select id="${id}" aria-label="${name}" class="${v ? 'on' : ''}">${opt('', v, name)}${[...new Set([v, ...list])].filter(Boolean).map(x => opt(x, v, t ? t(x) : x)).join('')}</select>`;
+  $('lf').innerHTML = ['All', 'Expense', 'Transfer', 'Income'].map(f => `<button data-f="${f}" aria-pressed="${f === filt}">${f}</button>`).join('') + pickOne('fm-m', 'Any month', monF, uniq(r => r.d.slice(0, 7)).sort().reverse(), mLong) + pickOne('fm-c', 'Any category', catF, uniq(r => r.c).sort()) + pickOne('fm-a', 'Any account', acctF, uniq(r => [r.a, r.to]).sort()) + (acctF || catF || monF || filt !== 'All' || $('q').value ? '<button data-clear="1">Clear</button>' : '');
+  const on = (id, set) => $(id).onchange = e => { set(e.target.value); shown = 120; ledger(); $(id).focus(); };
+  on('fm-m', v => monF = v); on('fm-c', v => catF = v); on('fm-a', v => acctF = v);
+  const spent = sum(l.filter(r => r.t === 'Expense').map(r => r.g)), got = sum(l.filter(r => r.t === 'Income').map(r => r.g));
+  $('llist').innerHTML = `<p class="tally">${l.length.toLocaleString('en-US')} ${l.length === 1 ? 'entry' : 'entries'}<span>${P(spent)} spent</span><span>${P(got)} income</span></p>` + (top.length ? `<div class="card"><table><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Account</th><th>Plan ref</th><th class="r">Amount</th></tr></thead><tbody>${top.map(r => {
+    const m = rm(r), z = !r.g, back = r.t === 'Income' || r.t === 'Expense' && r.g < 0;
+    return `<tr data-row="${esc(r.id)}" class="${z ? 'void' : ''}"><td class="d">${sd(r.d)}<small>${wd(r.d).slice(0, 3)}</small></td><td><button data-row="${esc(r.id)}">${tile(m)}<span><b>${esc(nice(r.s || m[2]))}</b>${r.note ? `<small>${esc(r.note)}</small>` : ''}</span></button></td><td>${esc(r.c ? m[2] : r.t)}</td><td>${esc(an(r.a))}${r.to ? `<small>to ${esc(an(r.to))}</small>` : ''}</td><td>${esc(r.p || '')}</td><td class="r n ${back ? 'in' : ''}">${z ? '' : r.t === 'Expense' ? (r.g < 0 ? '+' : '−') : r.t === 'Income' ? '+' : r.g < 0 ? '−' : ''}${P(Math.abs(r.g))}${r.state && r.state !== 'sent' ? `<small class="low">${r.state === 'stuck' ? 'Check' : 'On ' + DEV}</small>` : ''}</td></tr>`;
+  }).join('')}</tbody></table></div>` : '<p class="empty">No entries match.</p>') + (l.length > shown ? '<p class="foot"><button data-more>Show older entries</button></p>' : '');
+}
+// Redraws when the window changes size, and swaps layouts when it crosses 1000px
+let rs, wasWide = wide();
+addEventListener('resize', () => { if (!wide() && !wasWide) return; clearTimeout(rs); rs = setTimeout(() => { const swap = wide() !== wasWide; wasWide = wide(); if (swap) { place(); catF = monF = ''; } const top = $('main').scrollTop; if (M) draw(); if (swap) view(); $('main').scrollTop = top; }, 120); });
+document.addEventListener('keydown', e => {
+  if (!wide() || !M || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]') || !$('lock').hidden || !$('setup').hidden || e.target.matches('input,select,textarea')) return;
+  if (e.key === 'n') { e.preventDefault(); openAdd({}); } else if (e.key === '/') { e.preventDefault(); go('ledger'); setTimeout(() => $('q').focus()); }
+});
 
 /* ---------- sheets that slide up ---------- */
 const X_ = t => `<div class="hd">${t ? `<h2>${t}</h2>` : '<span></span>'}<button class="x" data-x aria-label="Close">${ic('x')}</button></div>`;
@@ -313,9 +367,10 @@ function form() {
   else if (a.t === 'Expense' && b?.cls === 'Card') { const u = billDue(M, a.a, d); h = u ? 'Goes on the bill due ' + sd(u) + '. Use the posting date.' : ''; }
   else if (a.t !== 'Income' && g > B(a.a)) { h = an(a.a) + ' has only ' + P(B(a.a)); bad = 1; }
   else if (a.t !== 'Income') h = an(a.a) + ' has ' + P(B(a.a));
+  if (!h && !touch && wide() && !g) h = 'Type the amount, then press Enter to save';
   $('hint').textContent = h; $('hint').className = 'hint' + (bad ? ' low' : ''); $('save').disabled = g <= 0 || bad === 2; $('save').textContent = g > 0 ? 'Save ' + a.t.toLowerCase() : 'Enter an amount';
 }
-function openAdd(o) { if (!M) return; $('date').value = T; $('date').max = T; $('desc').value = o.d || ''; add = { ...add, s: o.s || '', c: o.c || add.c, a: o.a || add.a, to: o.to || add.to }; setType(o.t || 'Expense'); $('add').showModal(); $('add').scrollTop = 0; $('quick').scrollLeft = 0; }
+function openAdd(o) { if (!M) return; $('date').value = T; $('date').max = T; $('desc').value = o.d || ''; add = { ...add, s: o.s || '', c: o.c || add.c, a: o.a || add.a, to: o.to || add.to }; setType(o.t || 'Expense'); $('add').showModal(); if (!touch && wide()) $('amt').focus(); $('add').scrollTop = 0; $('quick').scrollLeft = 0; }
 function press(k) { let s = add.s; if (k === 'del') s = s.slice(0, -1); else if (k === '.') s = s.includes('.') ? s : (s || '0') + '.'; else if (!/\.\d\d$/.test(s) && s.replace('.', '').length < 9) s = s === '0' ? k : s + k; add.s = s; form(); }
 function picker(k) {
   const a = add, cat = k === 'c', l = cat ? (a.t === 'Income' ? M.incCats : M.expCats) : busyFirst(k === 'to' ? names('Card', 'Cash', 'Fund', 'Loan', 'Asset') : a.t === 'Expense' ? names('Cash', 'Card') : a.t === 'Income' ? names('Cash') : names('Cash', 'Fund')), d = $('pick'), f = a.t === 'Income' ? im : cm;
@@ -430,14 +485,14 @@ function pickRef(on, o, done) {
 const opName = o => o.kind === 'log' ? o.rows.map(r => `${r.t}, ${nice(r.s || r.c || r.to)}, ${P(r.g)}`).join(' and ') : o.kind === 'edit' ? `Change to ${nice(o.was.s || o.was.c || o.was.t)}, ${sd(o.was.d)}: ${differs(o.was, o.to).map(k => LABEL[k].toLowerCase()).join(', ')}` : o.kind === 'bill' ? `Bill, ${o.r.n}, ${P(o.r.g)}` : `${cm(o.c)[2]} budget, ${P(o.g)}`;
 function review() {
   const l = q.filter(o => o.state !== 'sent');
-  const d = show(X_('Not in the workbook') + (l.length ? l.map(o => `<div class="card goal" style="margin-top:12px"><b>${esc(opName(o))}</b><p>${o.state === 'stuck' ? esc(o.msg || '') : cfg.write ? 'Goes in at the next sync' : 'Held on this phone'}</p><div class="row" style="margin-top:8px;justify-content:flex-start">${o.state === 'stuck' ? `<button class="mini" data-retry="${o.id}">${o.kind === 'edit' ? 'Try again' : 'Send as new'}</button>` : ''}<button class="mini" data-drop="${o.id}">Remove</button></div></div>`).join('') : '<p class="empty">Everything is in the workbook.</p>'));
+  const d = show(X_('Not in the workbook') + (l.length ? l.map(o => `<div class="card goal" style="margin-top:12px"><b>${esc(opName(o))}</b><p>${o.state === 'stuck' ? esc(o.msg || '') : cfg.write ? 'Goes in at the next sync' : 'Held on this ' + DEV}</p><div class="row" style="margin-top:8px;justify-content:flex-start">${o.state === 'stuck' ? `<button class="mini" data-retry="${o.id}">${o.kind === 'edit' ? 'Try again' : 'Send as new'}</button>` : ''}<button class="mini" data-drop="${o.id}">Remove</button></div></div>`).join('') : '<p class="empty">Everything is in the workbook.</p>'));
   d.querySelectorAll('[data-retry]').forEach(b => b.onclick = () => { const o = q.find(x => x.id === b.dataset.retry); if (o.kind !== 'edit') delete o.row; o.state = 'wait'; o.at = 0; saveQ(); draw(); review(); sync(); });
   d.querySelectorAll('[data-drop]').forEach(b => b.onclick = () => { const o = q.find(x => x.id === b.dataset.drop); if (o.busy) return; q = q.filter(x => x !== o); saveQ(); draw(); review(); });
 }
-const versions = () => show(X_('What changed') + VERSIONS.map((x, i) => `<div class="card ver"><div><b>Version ${x.v}</b><span>${i ? sd(x.d) : 'On this phone'}</span></div><ul>${x.what.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>`).join(''));
+const versions = () => show(X_('What changed') + VERSIONS.map((x, i) => `<div class="card ver"><div><b>Version ${x.v}</b><span>${i ? sd(x.d) : 'On this ' + DEV}</span></div><ul>${x.what.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>`).join(''));
 function turnOnWrite() {
   const l = q.filter(o => o.state !== 'sent');
-  const d = show(X_('Save to the workbook?') + `<div class="say">From now on, entries you save here are written to your workbook. Google will ask you to allow editing.</div>${l.length ? `<div class="lab">${l.length} already on this phone would be sent too</div><div class="card">${l.map(o => `<div class="led"><p style="color:inherit">${esc(opName(o))}</p></div>`).join('')}</div>` : ''}<button class="go o" id="wy">${l.length ? 'Turn on and send ' + l.length : 'Turn on'}</button>${l.length ? '<button class="go s" id="wn">Turn on, clear those first</button>' : ''}`);
+  const d = show(X_('Save to the workbook?') + `<div class="say">From now on, entries you save here are written to your workbook. Google will ask you to allow editing.</div>${l.length ? `<div class="lab">${l.length} already on this ${DEV} would be sent too</div><div class="card">${l.map(o => `<div class="led"><p style="color:inherit">${esc(opName(o))}</p></div>`).join('')}</div>` : ''}<button class="go o" id="wy">${l.length ? 'Turn on and send ' + l.length : 'Turn on'}</button>${l.length ? '<button class="go s" id="wn">Turn on, clear those first</button>' : ''}`);
   const on = drop => connect(true).then(ok => { if (!ok) return; if (drop) q = q.filter(o => o.state === 'sent'); cfg.write = true; saveCfg(); saveQ(); d.close(); draw(); view(); setTimeout(sync, 300); });
   $('wy').onclick = () => on(false); if ($('wn')) $('wn').onclick = () => on(true);
 }
@@ -447,7 +502,7 @@ function setup() {
   const s = $('setup'), need = !cfg.demo && !M; s.hidden = !need; if (!need || s.dataset.on && !problem) return; s.dataset.on = 1;
   const v = k => $(k)?.value ?? cfg[k === 'sc' ? 'client' : 'book'];
   const c = v('sc'), b = v('sb');
-  s.innerHTML = `<div class="brand big-brand"><img src="icons/logo.svg" alt="" width="56" height="56">Ducao Holdings</div><p>Your numbers stay in your Google Sheet and on this phone.</p><label class="fld">Google client ID<input id="sc" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="…apps.googleusercontent.com" value="${esc(c)}"></label><label class="fld">Workbook link<input id="sb" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://docs.google.com/spreadsheets/…" value="${esc(b)}"></label><p class="err" id="se">${esc(problem)}</p><button class="go o" id="sgo">Continue with Google</button><button class="go s" id="srd">Use a full-page sign-in instead</button><button class="go s" id="sde">Try it with sample data</button><p class="foot">Add this page to your Home Screen before you set it up. The Home Screen app keeps its own copy.<br><button id="cpy">Copy this app’s address</button></p>`;
+  s.innerHTML = `<div class="brand big-brand"><img src="icons/logo.svg" alt="" width="56" height="56">Ducao Holdings</div><p>Your numbers stay in your Google Sheet and on this ${DEV}.</p><label class="fld">Google client ID<input id="sc" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="…apps.googleusercontent.com" value="${esc(c)}"></label><label class="fld">Workbook link<input id="sb" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://docs.google.com/spreadsheets/…" value="${esc(b)}"></label><p class="err" id="se">${esc(problem)}</p><button class="go o" id="sgo">Continue with Google</button><button class="go s" id="srd">Use a full-page sign-in instead</button><button class="go s" id="sde">Try it with sample data</button><p class="foot">${touch ? 'Add this page to your Home Screen before you set it up. The Home Screen app keeps its own copy.<br><button id="cpy">Copy this app’s address</button>' : 'Already set up on your iPhone? There, open More > Settings > Copy my setup, send it to yourself, and paste it into the first box.'}</p>`;
   const ready = () => {
     const id = $('sc').value.trim(), w = $('sb').value.trim(), m = w.match(/\/d\/([\w-]{20,})/) || w.match(/^([\w-]{20,})$/);
     $('se').textContent = !/^[\w-]+\.apps\.googleusercontent\.com$/.test(id) ? 'The client ID should end in .apps.googleusercontent.com.' : !m ? 'Paste the full link to your workbook.' : '';
@@ -457,7 +512,7 @@ function setup() {
   $('sgo').onclick = () => { if (ready()) connect(); };
   $('srd').onclick = () => { if (ready()) signInRedirect(cfg.client, cfg.write); };
   $('sde').onclick = () => { cfg.demo = true; saveCfg(); start(); };
-  $('cpy').onclick = () => copy(appUrl(), 'Address copied');
+  if ($('cpy')) $('cpy').onclick = () => copy(appUrl(), 'Address copied');
   // "Copy my setup" puts both values in one line; either box takes it
   const split = e => { const m = e.target.value.match(/(\S+\.apps\.googleusercontent\.com)\s+(https:\S+)/); if (m) { $('sc').value = m[1]; $('sb').value = m[2]; } };
   $('sc').oninput = $('sb').oninput = split;
@@ -467,12 +522,12 @@ async function reset() {
   if (pass) revoke(pass.token);
   await store.clear(); localStorage.removeItem('finance.cfg'); location.hash = ''; location.reload();
 }
-const confirmReset = () => { const n = q.filter(o => o.state !== 'sent').length; if (cfg.demo) return reset(); show(X_('Clear this phone?') + `<div class="say ${n ? 'w' : ''}">${n ? n + ' not yet in the workbook will be lost. ' : ''}Your workbook isn’t touched. You’ll need the client ID and workbook link to set up again.</div><button class="go o" id="ry">Clear and sign out</button>`); $('ry').onclick = reset; };
+const confirmReset = () => { const n = q.filter(o => o.state !== 'sent').length; if (cfg.demo) return reset(); show(X_('Clear this ' + DEV + '?') + `<div class="say ${n ? 'w' : ''}">${n ? n + ' not yet in the workbook will be lost. ' : ''}Your workbook isn’t touched. You’ll need the client ID and workbook link to set up again.</div><button class="go o" id="ry">Clear and sign out</button>`); $('ry').onclick = reset; };
 const buf = n => crypto.getRandomValues(new Uint8Array(n)), b64 = a => btoa(String.fromCharCode(...new Uint8Array(a))), un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 async function setLock() {
   if (cfg.lock) { cfg.lock = ''; return; }
   try { const c = await navigator.credentials.create({ publicKey: { challenge: buf(32), rp: { name: 'Ducao Holdings' }, user: { id: buf(16), name: 'Ducao Holdings lock', displayName: 'Ducao Holdings lock' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' } } }); cfg.lock = b64(c.rawId); }
-  catch { toast('Face ID wasn’t set up.'); }
+  catch { toast(BIO + ' wasn’t set up.'); }
 }
 let away = 0;
 const lock = () => { if (cfg.lock) { document.querySelectorAll('dialog[open]').forEach(d => d.close()); $('lock').hidden = false; } };
@@ -480,9 +535,9 @@ const unlock = () => navigator.credentials.get({ publicKey: { challenge: buf(32)
 
 /* ---------- taps ---------- */
 document.addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return; const d = b.dataset, h = () => page(location.hash.slice(1));
+  const b = e.target.closest('button,tr[data-row]'); if (!b) return; const d = b.dataset, h = () => page(location.hash.slice(1));
   if ('x' in d) b.closest('dialog').close(); else if (d.ev) pay(d.ev); else if (d.row) detail(d.row); else if (d.k) press(d.k); else if (d.pick) picker(d.pick); else if (d.new) openAdd({ t: d.new }); else if (d.t) setType(d.t);
-  else if (d.acct) { acctF = d.acct; filt = 'All'; shown = 120; $('q').value = ''; ledger(); go('ledger'); } else if (d.go) go(d.go); else if (d.as) { aseg = d.as; accts(); } else if (d.f) { filt = d.f; shown = 120; ledger(); } else if (d.clear) { acctF = ''; ledger(); } else if ('more' in d) { shown += 300; ledger(); }
+  else if (d.acct) { acctF = d.acct; filt = 'All'; catF = monF = ''; shown = 120; $('q').value = ''; ledger(); go('ledger'); } else if (d.go) go(d.go); else if (d.as) { aseg = d.as; accts(); } else if (d.f) { filt = d.f; shown = 120; ledger(); } else if (d.clear) { acctF = catF = monF = ''; filt = 'All'; $('q').value = ''; ledger(); } else if ('more' in d) { shown += 300; ledger(); }
   else if (d.day) { document.querySelectorAll('#days button').forEach(x => x.setAttribute('aria-pressed', x === b)); $('d' + d.day).scrollIntoView({ behavior: still(), block: 'start' }); }
   else if (d.q) { const x = M.quick[d.q]; $('desc').value = x.s; add.c = x.c; add.a = x.a; setType('Expense'); }
   else if (d.cm) { cfM = +d.cm; h(); } else if (d.fr) { fR = [3, 6, 12, 16][d.fr]; h(); } else if (d.fm) { fS = +d.fm; if (fS >= fR) fR = [3, 6, 12, 16].find(x => x > fS); h(); $('main').scrollTo({ top: 0, behavior: still() }); } else if (d.bud) setBud(d.bud);
@@ -492,31 +547,35 @@ document.addEventListener('click', e => {
   else if (d.set === 'lock') setLock().then(() => { saveCfg(); h(); }); else if (d.set) { cfg[d.set] = !cfg[d.set]; saveCfg(); draw(); if (!M) h(); } else if (d.fl) { cfg.floor = Math.max(0, cfg.floor + +d.fl); saveCfg(); draw(); }
   else if ('back' in d) go(from); else if ('bill' in d) addBill(); else if ('stuck' in d) review(); else if ('ver' in d) versions(); else if ('reset' in d) confirmReset(); else if ('copy' in d) copy(cfg.client + ' https://docs.google.com/spreadsheets/d/' + cfg.book, 'Setup copied. Paste it into the client ID box.'); else if ('redir' in d) signInRedirect(cfg.client, cfg.write); else if ('sync' in d) tapSync();
 });
-const tapSync = () => { if (cfg.demo) return toast('Sample data. Set up your workbook in Settings.'); if (!navigator.onLine) return toast('You’re offline. Entries stay on this phone until you’re back.'); if (!signedIn() || cfg.write && !pass.write) connect(); else sync(); };
+const tapSync = () => { if (cfg.demo) return toast('Sample data. Set up your workbook in Settings.'); if (!navigator.onLine) return toast('You’re offline. Entries stay on this ' + DEV + ' until you’re back.'); if (!signedIn() || cfg.write && !pass.write) connect(); else sync(); };
 $('sync').onclick = tapSync;
 $('acts').innerHTML = [['basket', 'Expense', 'Expense'], ['swap', 'Transfer', 'Transfer'], ['down', 'Income', 'Income'], ['cal', 'Pay a bill', '']].map(x => `<button ${x[2] ? `data-new="${x[2]}"` : 'data-go="bills"'}><span>${ic(x[0])}</span>${x[1]}</button>`).join('');
-$('plus').innerHTML = ic('plus'); $('bk').innerHTML = ic('back'); document.querySelector('#add .x').innerHTML = ic('x'); $('plus').onclick = () => openAdd({});
+$('plus').innerHTML = ic('plus') + '<span>Add an entry</span><kbd>N</kbd>'; place(); $('bk').innerHTML = ic('back'); document.querySelector('#add .x').innerHTML = ic('x'); $('plus').onclick = () => openAdd({});
 $('keys').innerHTML = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'].map(k => `<button type="button" data-k="${k}" ${k === 'del' ? 'aria-label="Delete"' : ''}>${k === 'del' ? ic('del') : k}</button>`).join('');
-$('add').addEventListener('keydown', e => { if (e.target.matches('input')) return; const k = e.key === 'Backspace' ? 'del' : e.key; if (/^(\d|\.|del)$/.test(k)) { e.preventDefault(); press(k); } });
+$('add').addEventListener('keydown', e => { if (e.target.matches('input')) return; if (e.key === 'Enter' && e.target === $('amt')) { e.preventDefault(); $('form').requestSubmit(); return; } const k = e.key === 'Backspace' ? 'del' : e.key; if (/^(\d|\.|del)$/.test(k)) { e.preventDefault(); press(k); } });
 $('form').onsubmit = e => { e.preventDefault(); form(); if ($('save').disabled) return; const a = add, g = num(a.s), x = a.t === 'Transfer'; $('add').close(); log([{ d: $('date').value, t: a.t, c: x ? '' : a.c, s: $('desc').value.trim(), a: a.a, to: x ? a.to : '', g, p: '' }], P(g) + ' saved'); };
 $('date').onchange = form; $('desc').oninput = form;
-document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e => { if (e.target === d && e.clientY < d.getBoundingClientRect().top) d.close(); }));
+// Closes on a click outside. The press must start there too, so dragging over text and letting go outside doesn't lose an entry.
+const outside = (d, e) => { const b = d.getBoundingClientRect(); return e.target === d && (e.clientY < b.top || wide() && (e.clientY > b.bottom || e.clientX < b.left || e.clientX > b.right)); };
+document.querySelectorAll('dialog').forEach(d => { let from = false; d.addEventListener('pointerdown', e => from = outside(d, e)); d.addEventListener('click', e => { if (from && outside(d, e)) d.close(); }); });
 let qt; $('q').oninput = () => { clearTimeout(qt); qt = setTimeout(() => { shown = 120; ledger(); }, 150); };
 const scrub = e => { if (!line) return; const b = $('chart').getBoundingClientRect(), n = line.length - 1; pk = Math.max(0, Math.min(n, Math.round((e.clientX - b.left) / (b.width - 26) * n))); chart(); }, off = () => { pk = null; chart(); };
 $('chart').onpointerdown = scrub; $('chart').onpointermove = e => { if (e.pointerType === 'mouse' || e.buttons) scrub(e); }; $('chart').onpointerleave = off; $('chart').onpointercancel = off;
 new ResizeObserver(() => line && chart()).observe($('chart'));
-$('unl').innerHTML = `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M6 20V12a6 6 0 0 1 6-6h8M44 6h8a6 6 0 0 1 6 6v8M58 44v8a6 6 0 0 1-6 6h-8M20 58h-8a6 6 0 0 1-6-6v-8M21 23v5M43 23v5M33 23v11h-3M22 42c5 6 15 6 20 0"/></svg>Tap to unlock`;
+$('unl').innerHTML = `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M6 20V12a6 6 0 0 1 6-6h8M44 6h8a6 6 0 0 1 6 6v8M58 44v8a6 6 0 0 1-6 6h-8M20 58h-8a6 6 0 0 1-6-6v-8M21 23v5M43 23v5M33 23v11h-3M22 42c5 6 15 6 20 0"/></svg>${TAP} to unlock`; $('forget').textContent = 'Can’t unlock? Reset this ' + DEV;
 $('unl').onclick = unlock;
 // two taps, because it also clears entries that haven't been sent
-$('forget').onclick = () => { if ($('forget').dataset.sure) return reset(); $('forget').dataset.sure = 1; $('forget').textContent = 'Tap again to clear this phone, unsent entries too'; };
+$('forget').onclick = () => { if ($('forget').dataset.sure) return reset(); $('forget').dataset.sure = 1; $('forget').textContent = TAP + ' again to clear this ' + DEV + ', unsent entries too'; };
 addEventListener('hashchange', () => { $('toast').hidden = true; view(); });
 addEventListener('online', () => sync(true)); addEventListener('offline', status);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { away = Date.now(); return; }
   if (away && Date.now() - away > 120000) lock();
-  if (local() !== T) { T = local(); if (raw) M = build(cfg.demo ? raw = sample(T) : raw, T); draw(); }
-  status(); if (Date.now() - rawAt > 60000 || waiting().length) sync(true);
+  catchUp(60000);
 });
+const catchUp = old => { if (local() !== T) { T = local(); if (raw) M = build(cfg.demo ? raw = sample(T) : raw, T); draw(); } status(); if (Date.now() - rawAt > old || waiting().length) sync(true); };
+// A computer tab can stay in front all day, so it also refreshes on a timer when nothing is being typed.
+setInterval(() => { if (wide() && !document.hidden && !document.querySelector('dialog[open]') && !document.activeElement?.matches('input,select,textarea')) catchUp(300000); }, 60000);
 
 /* ---------- new versions ---------- */
 // The service worker fetches a new version in the background. The page then reloads itself,

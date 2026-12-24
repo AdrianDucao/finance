@@ -1,0 +1,96 @@
+/* Loaded only from 1000px wide: laptops and monitors. The phone look is all in app.css. */
+.desk{display:block}
+body{background:var(--bg)}
+#app{max-width:none;display:grid;grid-template-columns:248px minmax(0,1fr)}
+main{grid-column:2;grid-row:1;padding:20px clamp(16px,2.4vw,44px) 56px;scrollbar-width:thin;scrollbar-gutter:stable}
+main>section{max-width:1320px;margin:0 auto}
+button:not(:disabled):hover{opacity:.82}button.li:hover,button.kv:hover{opacity:1;background:light-dark(#f8f8fa,#1e1e22)}
+.bar,#s-home .bar{padding:0 4px;min-height:52px}#s-home>.bar{display:none}
+.desk,.grp,.card{min-width:0}
+
+/* sidebar */
+nav{position:static;grid-column:1;grid-row:1;flex-direction:column;gap:0;padding:22px 14px 18px;background:var(--card);border-right:1px solid var(--line);pointer-events:auto;overflow-y:auto;scrollbar-width:thin}
+#side{display:grid;grid-template-columns:34px 1fr;gap:14px 10px;padding:0 8px 18px;font-size:19px}
+#side #sync{grid-column:1/-1;justify-self:start;min-height:36px;background:var(--fill);box-shadow:none;letter-spacing:-.01em}
+nav #tabs{order:3;flex:none;display:flex;flex-direction:column;gap:2px;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none;border-radius:0;padding:14px 0 0}
+nav h3{font-size:13px;font-weight:500;color:var(--mut);padding:16px 12px 6px}
+nav a{display:flex;align-items:center;place-content:normal;justify-content:flex-start;gap:12px;height:40px;padding:0 12px;border-radius:12px;font-size:15px;letter-spacing:-.011em;flex:none}
+nav a:hover{background:var(--fill);color:var(--ink)}nav a[aria-current]{background:var(--fill);font-weight:600}
+nav a[aria-current] svg{color:var(--hott)}nav a svg.i{width:20px;height:20px}
+#plus{order:2;width:100%;height:48px;border-radius:14px;display:flex;align-items:center;gap:10px;padding:0 14px;box-shadow:none;font-weight:600;font-size:15px}
+#plus svg{width:20px;height:20px}#plus span,#plus kbd{display:block}#plus kbd{margin-left:auto;font:inherit;font-size:13px;font-weight:500;border:1px solid #1a070059;border-radius:6px;padding:1px 7px}
+@media(max-height:800px){nav{padding-top:14px;padding-bottom:10px}nav a{height:33px}nav h3{padding:9px 12px 3px}nav #tabs{padding-top:8px}#side{padding-bottom:12px}}
+
+/* shared pieces lose their phone side margins */
+main .card,main .say,main .verdict{margin-left:0;margin-right:0}.card,.st,.look,.tick{border-radius:22px}
+main .sec{padding:26px 4px 10px}main .hero{padding:8px 4px 0}main .lab{padding-left:4px;padding-right:4px}.foot{padding:24px 0 0}
+#s-home .seg,.grp>.seg{margin-left:0!important;margin-right:0!important}.grp>.two{padding-left:0;padding-right:0}.grp>.two .st{border-radius:22px}
+
+/* home */
+.dash{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr);gap:0 28px;align-items:start}
+main .dash>div:last-child>.desk:first-child .sec{padding-top:4px}
+.panel{background:var(--card);border-radius:28px;box-shadow:var(--sh);padding:18px 0 18px;overflow:hidden}
+main .panel .hero{padding:4px 26px 0}.panel .cap{padding:0 26px}.panel #chart{height:clamp(200px,32vh,320px)}
+#pool{font-size:60px}
+.acts{padding:16px 0 0;gap:10px}
+.acts button{display:flex;align-items:center;justify-content:center;gap:9px;min-height:48px;border-radius:14px;background:var(--card);box-shadow:var(--sh);font-size:15px}
+.acts span,.acts button:first-child span{width:auto;height:auto;background:none;box-shadow:none;color:inherit}
+#next{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:0;overflow:visible}
+.tick{width:auto;height:148px}
+#dlook{display:grid;gap:10px}
+.look{width:auto;min-height:0;flex-direction:row;align-items:center;gap:14px;padding:13px 16px}.look .t{margin:0}.look span{flex:1}.look b,.look small{display:block;margin:0}
+
+/* bills */
+#days{display:none}.bcols{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:28px;align-items:start;margin-top:18px}
+#blist .day:first-child{padding-top:4px}#blist .day{padding-left:4px;padding-right:4px}
+#cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:var(--card);border-radius:22px;box-shadow:var(--sh);overflow:hidden}
+.dow{padding:12px 10px 8px;font-size:13px;color:var(--mut)}
+.cell{min-height:112px;border-top:1px solid var(--line);padding:8px 6px 8px;display:flex;flex-direction:column;gap:4px}
+.cell:not(:nth-child(7n+1)){border-left:1px solid var(--line)}
+.cell.out .cd{opacity:.45}.cd{display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:600;padding:0 4px;min-height:24px}
+.cd small{font-size:12px;font-weight:400;color:var(--mut)}.now .cd span{background:var(--hot);color:#1a0700;border-radius:99px;padding:1px 8px;margin-left:-4px}
+.ev{display:block;text-align:left;border-radius:9px;padding:5px 8px;font-size:13px;line-height:1.25;background:var(--fill)}
+.ev span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ev b{font-weight:600}
+.ev.inc{background:light-dark(#dff5ea,#12301f);color:light-dark(#0a6a42,#6fdfa8)}
+@media(max-width:1240px){.bcols{grid-template-columns:minmax(0,1fr)}#blist{display:none}}
+
+/* ledger */
+#s-ledger>div:nth-child(2){padding:8px 0 0!important}#q{background:var(--card);box-shadow:var(--sh)}
+#lf{padding:12px 0 0;flex-wrap:wrap;overflow:visible}
+#lf button,#lf select{min-height:40px;font-size:14px}
+#lf select{border:0;border-radius:99px;background:var(--card);box-shadow:var(--sh);color:inherit;font:inherit;font-size:14px;font-weight:500;padding:0 12px;max-width:210px;cursor:pointer}
+#lf select.on{background:var(--ink);color:var(--bg)}#lf select option{background:var(--card);color:var(--ink)}
+.tally{display:flex;gap:22px;padding:18px 4px 12px;font-weight:600}.tally span{font-weight:400;color:var(--mut)}
+#llist .card{overflow:clip}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:15px}
+th{position:sticky;top:-20px;z-index:1;background:var(--card);text-align:left;font-size:13px;font-weight:500;color:var(--mut);padding:14px 12px 10px;box-shadow:0 1px var(--line)}
+th:nth-child(1){width:96px}th:nth-child(2){width:32%}th:nth-child(6){width:142px}
+td{padding:7px 12px;border-top:1px solid var(--line);vertical-align:middle;overflow-wrap:anywhere}
+th:first-child,td:first-child{padding-left:20px}th:last-child,td:last-child{padding-right:20px}
+td small{display:block;font-size:13px;font-weight:400;color:var(--mut)}td button{display:flex;align-items:center;gap:12px;text-align:left;width:100%}
+td button small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}td button b{font-weight:500}td .t{width:36px;height:36px;border-radius:12px}td .t svg{width:19px;height:19px}
+tbody tr{cursor:pointer}tbody tr:hover{background:light-dark(#f8f8fa,#1e1e22)}td button:hover{opacity:1!important}
+.r{text-align:right}td.n{font-weight:600;letter-spacing:-.025em;white-space:nowrap}
+
+/* other pages */
+#s-page>.bar{padding:0 4px}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;align-items:start}.cols.split{grid-template-columns:minmax(0,.6fr) minmax(0,.4fr)}
+main .split>.col+.col>.grp:first-child>.sec:first-child{padding-top:8px}main .split>.col+.col>.grp:first-child>.verdict:first-child{margin-top:8px}
+#pbody>.grp .two{max-width:640px}#pbody>.grp>div:has(>.pr){padding:16px 4px 0!important}
+.split .fk .big{font-size:40px}.split .cap{padding:0 20px}
+.mb{padding-left:0;padding-right:0}.mb div{height:200px}.mb i{width:12px}
+main .reel.chips{flex-wrap:wrap;overflow:visible;padding-left:0;padding-right:0}
+
+/* dialogs become centred windows */
+dialog{margin:auto;max-width:480px;max-height:min(90%,860px);border-radius:28px;box-shadow:0 24px 80px #0005;scrollbar-width:thin}
+dialog[open]{animation:pop .16s ease-out}@keyframes pop{from{opacity:0;transform:scale(.98)}}
+.from{flex-wrap:wrap;overflow:visible}
+#add{height:fit-content}#amt{min-height:120px}
+@media(pointer:fine){#keys{display:none}}
+#toast{left:auto;right:24px;bottom:24px;min-width:320px;max-width:460px}
+#setup{padding-top:9vh}#setup>*{max-width:480px;margin-left:auto;margin-right:auto}#setup .go{width:480px}
+#lock,#setup{grid-area:1/1/2/3}
+
+/* small laptop windows */
+@media(max-width:1240px){#lf select{max-width:150px}th:nth-child(5),td:nth-child(5){display:none}.tick strong{font-size:17px}.acts button{font-size:14px;gap:6px}.acts svg.i{width:18px;height:18px}.dash{gap:0 20px}}
+@media(max-width:1120px){#next{grid-template-columns:repeat(2,minmax(0,1fr))}#pool{font-size:48px}.acts{grid-template-columns:repeat(2,1fr)}}

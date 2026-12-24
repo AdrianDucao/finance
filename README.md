@@ -1,6 +1,6 @@
 # Ducao Holdings
 
-A household finance app for the iPhone Home Screen. It reads and writes one Google Sheet that you own. There is no server and no build step: GitHub Pages serves these files as they are.
+A household finance app for the iPhone Home Screen and for a computer's browser, at the same address. It reads and writes one Google Sheet that you own. There is no server and no build step: GitHub Pages serves these files as they are.
 
 **This repository is public. Never commit real figures, account details, the workbook link or an exported copy of the workbook.** `sample.js` holds a made-up household for the demo and the tests.
 
@@ -13,6 +13,7 @@ First-time setup is in [SETUP.md](SETUP.md).
 | `model.js` | Turns raw workbook ranges into balances, bills, forecast and budgets. No network. |
 | `sheets.js` | Google sign-in and every Sheets API call |
 | `app.js`, `app.css`, `icons.js`, `index.html` | The screens |
+| `desk.css` | The computer layout, loaded from 1000px wide. Its code is the "desktop layout" part of `app.js`. |
 | `store.js` | Storage on the phone: last copy of the data, unsent entries, the Google pass |
 | `versions.js` | Version number and what changed in each |
 | `sw.js` | Lets the app open offline |

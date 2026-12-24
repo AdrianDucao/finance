@@ -97,9 +97,9 @@ export function client(id, token) {
     },
     async send(op, M, note) {
       if (op.kind === 'log') return append(op, op.rows.map(led), 'Ledger', 'I', LEDGER_FIRST, LEDGER_LAST, M.lastRow, note);
-      if (op.kind === 'bud') return append(op, [[toSerial(op.d), op.c, op.g, 'Set in the phone app']], "'Budget Log'", 'D', BLOG_FIRST, BLOG_LAST, BLOG_FIRST, note);
+      if (op.kind === 'bud') return append(op, [[toSerial(op.d), op.c, op.g, 'Set in the app']], "'Budget Log'", 'D', BLOG_FIRST, BLOG_LAST, BLOG_FIRST, note);
       if (op.kind === 'bill') {
-        const want = [op.r.n, 'Expense', op.r.c, op.r.a, '', op.r.g, 'Once', toSerial(op.r.d), '', 'Added in the phone app'];
+        const want = [op.r.n, 'Expense', op.r.c, op.r.a, '', op.r.g, 'Once', toSerial(op.r.d), '', 'Added in the app'];
         const got = await read(`Scheduled!A${SCHED_FIRST}:J${SCHED_LAST}`);
         if (got.some(r => same(want, r))) return;
         let i = 0; while (i <= SCHED_LAST - SCHED_FIRST && !blank(got[i])) i++;

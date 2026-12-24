@@ -86,7 +86,7 @@ button.li:active{transform:none;background:var(--fill)}
 .chips button{flex:none;min-height:44px;padding:0 16px;border-radius:99px;background:var(--card);font-weight:500;font-size:15px;box-shadow:var(--sh)}
 .chips [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 nav{position:absolute;left:12px;right:12px;bottom:max(16px,env(safe-area-inset-bottom));display:flex;gap:8px;pointer-events:none}
-nav div{flex:1;display:grid;grid-template-columns:repeat(5,1fr);background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);border-radius:99px;padding:5px;box-shadow:0 8px 32px light-dark(#0000001f,#000a),inset 0 0 0 1px light-dark(#ffffffb3,#ffffff17);pointer-events:auto}
+nav #tabs{flex:1;display:grid;grid-template-columns:repeat(5,1fr);background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);border-radius:99px;padding:5px;box-shadow:0 8px 32px light-dark(#0000001f,#000a),inset 0 0 0 1px light-dark(#ffffffb3,#ffffff17);pointer-events:auto}
 nav a{color:var(--mut);text-decoration:none;font-size:12px;letter-spacing:-.02em;font-weight:500;display:grid;place-content:center;justify-items:center;gap:1px;height:54px;border-radius:99px}
 nav a[aria-current]{color:var(--ink);background:light-dark(#0000000f,#ffffff1a)}
 #plus{width:64px;height:64px;border-radius:99px;background:var(--hot);color:#1a0700;display:grid;place-items:center;box-shadow:0 8px 28px #ff5a1f66;pointer-events:auto;flex:none}
@@ -196,3 +196,4 @@ a.x{color:inherit}
 .ed textarea{flex:1;border:0;background:none;font:inherit;color:inherit;text-align:right;resize:none;field-sizing:content;max-height:120px;border-radius:8px}.ed ::placeholder{color:var(--mut);opacity:1}
 #rl [aria-pressed=true] b{color:var(--hott);font-weight:600}#rl .li{min-height:56px}#rl .li+.li::before{left:16px}
 .ver{padding:16px 18px;margin-top:12px}.ver div{display:flex;justify-content:space-between;align-items:baseline}.ver b{font-weight:600}.ver span{font-size:14px;color:var(--mut)}.ver ul{margin:8px 0 0;padding-left:18px;font-size:15px}.ver li+li{margin-top:6px}
+.desk,#plus span,#plus kbd{display:none}#amt{outline:0}

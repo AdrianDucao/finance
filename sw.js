@@ -1,7 +1,7 @@
 // Keeps the app shell on the phone so it opens offline, and swaps in new versions whole.
 // Workbook data never passes through here.
 const NAME = 'finance-shell-4';
-const FILES = ['./', 'app.css', 'app.js', 'icons.js', 'model.js', 'sheets.js', 'store.js', 'sample.js', 'versions.js', 'fonts/geist.woff2', 'fonts/geist-ext.woff2', 'icons/180.png', 'icons/logo.svg', 'manifest.webmanifest'];
+const FILES = ['./', 'app.css', 'desk.css', 'app.js', 'icons.js', 'model.js', 'sheets.js', 'store.js', 'sample.js', 'versions.js', 'fonts/geist.woff2', 'fonts/geist-ext.woff2', 'icons/180.png', 'icons/logo.svg', 'manifest.webmanifest'];
 const url = f => new URL(f, registration.scope).href;
 const pull = () => Promise.all(FILES.map(async f => { const r = await fetch(url(f), { cache: 'no-cache' }); if (!r.ok || r.redirected) throw new Error(f); return r; }));
 const bytes = async r => r ? new Uint8Array(await r.clone().arrayBuffer()) : new Uint8Array();
