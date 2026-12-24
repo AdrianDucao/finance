@@ -31,6 +31,14 @@ Open the [Google Sheets API page](https://console.cloud.google.com/apis/library/
 
 The name and icon on the Home Screen are fixed when you add the app. To change them, add it again. The new copy starts empty, so first make sure nothing is waiting to be sent, then tap **More > Settings > Copy my setup** and paste that into the client ID box in the new copy.
 
+## Using it on a computer
+
+1. On the phone, tap **More > Settings > Copy my setup** and send it to yourself.
+2. On the computer, open https://adrianducao.github.io/finance/ in Chrome, Edge or Safari.
+3. Paste it into the **Google client ID** box. It fills both boxes. Click **Continue with Google** and pick the account that owns the workbook.
+
+Nothing changes in Google's settings. The computer starts read-only: turn on **Settings > Save entries to the workbook** there too if you want to log from it. Entries that haven't been sent stay on the device you typed them on. Only set it up on a computer you trust, because it keeps a copy of your numbers.
+
 ## If something goes wrong
 
 - **The Google window doesn't come back:** tap **Use a full-page sign-in instead**.

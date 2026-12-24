@@ -1,6 +1,11 @@
 // Every version, newest first. The app and CHANGELOG.md both come from this list:
 // add an entry here, then run `npm run changelog`.
 export const VERSIONS = [
+  { v: '1.9', d: '2026-12-25', commit: '', what: [
+    "Works on a laptop or desktop computer at the same address, with a sidebar and wider screens. The iPhone layout is the same as before.",
+    "On a computer, Bills is a calendar with the pool at the end of each day, and Ledger is a table you can filter by month, category and account.",
+    "On a computer, press N to add an entry and / to search the ledger.",
+  ] },
   { v: '1.8', d: '2026-12-24', commit: '19d709c', what: [
     "Settings has a What changed page that lists every version.",
     "The message after an update has a What's new button.",

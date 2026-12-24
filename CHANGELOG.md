@@ -2,6 +2,11 @@
 
 Newest first. Times are Manila. The code in brackets is the commit that holds each version. This file is made from `versions.js`.
 
+## 1.9 (2026-12-25)
+- Works on a laptop or desktop computer at the same address, with a sidebar and wider screens. The iPhone layout is the same as before.
+- On a computer, Bills is a calendar with the pool at the end of each day, and Ledger is a table you can filter by month, category and account.
+- On a computer, press N to add an entry and / to search the ledger.
+
 ## 1.8 (2026-12-24) [`19d709c`](https://github.com/AdrianDucao/finance/tree/19d709c)
 - Settings has a What changed page that lists every version.
 - The message after an update has a What's new button.
