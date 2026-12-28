@@ -147,11 +147,12 @@ export function build(raw, today) {
     const d = toIso(r[0]), g = r2(num(r[6]) - num(r[7]));
     if (!d || !g) continue;
     const s = M.sched[Math.floor((num(r[12]) - 1) / OCCURRENCES)] || { row: 0, n: str(r[3]), t: str(r[4]), c: str(r[5]), a: '', to: str(r[10]), g: Math.abs(g), win: 30 };
-    M.events.push({ id: str(r[3]) + '|' + d + '|' + s.row, d, n: str(r[3]), g, type: str(r[4]), w: s.win, late: s.f === 'Once' ? 30 : 0, ...kind(s) });
+    M.events.push({ id: str(r[3]) + '|' + d + '|' + s.row, row: s.row, d, n: str(r[3]), g, type: str(r[4]), w: s.win, late: s.f === 'Once' ? 30 : 0, ...kind(s) });
   }
   // The workbook's Calendar stops at ForecastEnd. Longer forecasts repeat the schedule from there.
   M.calEnd = toIso(raw.end?.[0]?.[0]) || plus(addMonths(today.slice(0, 7), 24) + '-01', -1);
-  M.later = later(M.sched, M.calEnd, plus(addMonths(today.slice(0, 7), LONGEST) + '-01', -1)).map(({ s, d }) => ({ id: s.n + '|' + d + '|' + s.row, d, n: s.n, g: r2(s.t === 'Income' ? s.g : -s.g), type: s.t, w: s.win, late: 0, ...kind(s) }));
+  M.later = later(M.sched, M.calEnd, plus(addMonths(today.slice(0, 7), LONGEST) + '-01', -1)).map(o => planned(o, kind(o.s)));
+  M.kind = kind;
   M.cards = M.sched.filter(s => s.stmt && s.to && s.first).map(s => ({ n: s.to, stmt: s.stmt, due: +s.first.slice(8), est: s.g }));
   M.hist = (raw.hist || []).map(r => ({ m: toIso(r[0]).slice(0, 7), nw: r[17] })).filter(r => r.m && typeof r.nw === 'number');
   M.goals = (raw.funds || []).filter(r => r[0] && num(r[3]) && M.acct[r[2]] && num(r[3]) !== M.yearTarget).map(r => ({ n: str(r[0]), a: str(r[2]), g: num(r[3]), d: toIso(r[4]) }));
@@ -179,6 +180,7 @@ export function build(raw, today) {
 // Scheduled items dated after `from`, through `to`, by the same date rules as the workbook's Register.
 // A card's automatic bill counts only its estimate, since nothing has been charged that far ahead.
 export const LONGEST = 60; // months
+const planned = ({ s, d }, k) => ({ id: s.n + '|' + d + '|' + s.row, row: s.row, d, n: s.n, g: r2(s.t === 'Income' ? s.g : -s.g), type: s.t, w: s.win, late: 0, ...k });
 export function later(sched, from, to) {
   const o = [], step = { Weekly: 7, 'Every 2 weeks': 14 }, months = { Monthly: 1, Quarterly: 3, Yearly: 12 };
   for (const s of sched) {
@@ -241,6 +243,8 @@ export function calc(M, queue) {
   const b = Object.fromEntries(M.accounts.map(a => [a.n, a.bal]));
   const policies = [...M.policies]; let score = M.score;
   const ym = M.today.slice(0, 7), rows = [], budget = { ...M.budget }, budgetNext = { ...M.budgetNext }, cats = {}, over = {}, extra = [], done = new Set();
+  let events = M.events, ahead = M.later;
+  const plan = (r, k, op) => { for (const o of later([{ f: 'Once', t: 'Expense', first: r.d, last: '', row: 0, win: 30, ...r }], plus(M.today, -1), plus(addMonths(ym, LONGEST) + '-01', -1))) (o.d > M.calEnd ? far : extra).push({ ...planned(o, k), id: op.id + '|' + o.d, op: op.id }); }, far = [];
   const inc = {}, exp = {};
   const add = (r, k = 1) => {
     if (r.d <= M.today) for (const [n, v] of effects(r)) if (n in b && r.d > (M.acct[n].open || '')) b[n] = r2(b[n] + k * v);
@@ -258,7 +262,13 @@ export function calc(M, queue) {
         if (op.to.p && op.to.p !== op.was.p) { const e = fits(M.events, op.to.d).find(e => e.n === op.to.p && !done.has(e.id)); if (e) done.add(e.id); }
       }
     }
-    if (op.kind === 'bill') extra.push({ id: op.id, d: op.r.d, n: op.r.n, g: -op.r.g, type: 'Expense', w: 30, k: 'exp', a: op.r.a, c: op.r.c, to: '', i: 0, op: op.id });
+    if (op.kind === 'bill') plan(op.r, { k: op.r.t === 'Income' ? 'inc' : 'exp', a: op.r.a, c: op.r.c, to: '', i: 0 }, op);
+    if (op.kind === 'sched' && op.state !== 'stuck') {
+      const { last, g, first } = op.set, s = M.sched.find(s => s.row === op.slot);
+      const turn = l => l.filter(e => e.row !== op.slot || !last || e.d <= last).map(e => e.row !== op.slot ? e : { ...e, g: g === undefined ? e.g : Math.sign(e.g) * g, d: first || e.d });
+      events = turn(events); ahead = turn(ahead);
+      if (op.add && s) plan(op.add, M.kind(s), op);
+    }
     if (op.kind === 'pol') policies.push({ n: op.r.n, cover: op.r.cover, prem: r2(op.r.prem * (PER_YEAR[op.r.f] || 0)), from: op.r.a, next: op.r.start > M.today ? op.r.start : '', op: op.id,
       ins: op.r.ins, type: op.r.type, who: op.r.who, no: op.r.no, pay: op.r.prem, f: op.r.f, flag: '', end: op.r.end, cash: 0, paid: 0, ben: op.r.ben, start: op.r.start, note: op.r.note });
     if (op.kind === 'score' && (!score || op.d >= score.d)) score = { v: op.v, d: op.d };
@@ -266,9 +276,9 @@ export function calc(M, queue) {
   }
   const pool = r2(M.accounts.reduce((s, a) => s + (a.pool ? b[a.n] : 0), 0));
   let p = pool;
-  const evs = M.events.concat(extra).filter(e => !done.has(e.id)).sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : (y.g > 0) - (x.g > 0)).map(e => ({ ...e, after: p = r2(p + e.g) }));
+  const evs = events.concat(extra).filter(e => e.g).filter(e => !done.has(e.id)).sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : (y.g > 0) - (x.g > 0)).map(e => ({ ...e, after: p = r2(p + e.g) }));
   // The same list carried on past the workbook's Calendar, for the longer forecasts
-  const all = evs.concat([...M.later].sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : (y.g > 0) - (x.g > 0)).map(e => ({ ...e, after: p = r2(p + e.g) })));
+  const all = evs.concat(ahead.concat(far).filter(e => e.g).sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : (y.g > 0) - (x.g > 0)).map(e => ({ ...e, after: p = r2(p + e.g) })));
   return {
     all, policies, score,
     b, rows, over, budget, budgetNext, evs, pool, ym,
@@ -343,6 +353,26 @@ export function forecast(M, cur, n = 16) {
     gone = ends[m].gone;
   }
   return out;
+}
+
+// What another device may have saved over. `done` holds this device's saves; each is looked for in every fresh copy
+// until it has been there for a minute. Returns the rows to send again and the ones a person should look at.
+export function lost(M, done, now) {
+  const again = [], ask = [], eq = (x, y) => x && y && !differs(x, { ...y, note: x.note }).length;
+  const open = done.filter(r => !r.ok), mine = new Set(open.filter(r => r.op.kind === 'log').flatMap(r => r.op.rows.filter((x, i) => eq(x, M.byRow.get(r.op.row + i))).map(x => r.op.row + r.op.rows.indexOf(x))));
+  for (const r of open) {
+    const o = r.op, old = now - r.at > 6e5, last = now - r.at > 6e4; let gone = false;
+    if (o.kind === 'log') o.rows.forEach((x, i) => {
+      const got = M.byRow.get(o.row + i); if (eq(x, got)) return;
+      // rows can move when the workbook is sorted, so look for one more copy than there was before the save
+      const l = M.ledger.filter(y => !mine.has(y.row) && eq(x, y)); if (l.length > (r.had?.[i] || 0)) { mine.add(l.at(-1).row); return; }
+      gone = true; (!old && got && differs(x, { ...got, note: x.note }).length > 3 ? again : ask).push({ kind: 'log', rows: [x] });
+    });
+    const add = o.kind === 'bill' ? { ...o.r, first: o.r.first || o.r.d } : o.kind === 'sched' ? o.add : null;
+    if (add && !M.sched.some(s => s.n === add.n && s.first === add.first && Math.abs(s.g - add.g) < .005)) { gone = true; ask.push(o); }
+    if (gone || last || !/^(log|bill|sched)$/.test(o.kind)) r.ok = true;
+  }
+  return { again, ask };
 }
 
 // Rows for paying or receiving a scheduled item, per the workbook's logging rules

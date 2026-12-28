@@ -105,8 +105,12 @@ export function client(id, token, link) {
     op.row = at; await note(op);
     await write([{ range: range(at), majorDimension: 'ROWS', values: rows }]);
     const back = await read(range(at));
-    if (!rows.every((w, i) => same(w, back[i]))) throw new ApiError('check', `Row ${at} didn’t save as expected. Check the workbook.`);
+    const other = (w, g) => tab === 'Ledger' && !blank(g) && w.slice(0, 8).filter((x, i) => !same([x], [g[i]])).length > 3;
+    // a different entry there means another device saved over it just now; the check after each sync sends it again
+    if (!rows.every((w, i) => same(w, back[i]) || other(w, back[i]))) throw new ApiError('check', `Row ${at} didn’t save as expected. Check the workbook.`);
   }
+  const slot = r => [r.n, r.t, r.c, r.a, r.to, r.g, r.f, toSerial(r.first), r.last ? toSerial(r.last) : '', r.note];
+  const free = got => { let i = 0; while (i <= SCHED_LAST - SCHED_FIRST && !blank(got[i])) i++; if (i > SCHED_LAST - SCHED_FIRST) throw new ApiError('full', 'All 100 Scheduled slots are used.'); return `Scheduled!A${SCHED_FIRST + i}:J${SCHED_FIRST + i}`; };
   const led = r => [toSerial(r.d), r.t, r.c, r.s, r.a, r.to, r.g, r.p, r.note || ''];
   return {
     async load() {
@@ -132,14 +136,26 @@ export function client(id, token, link) {
         return;
       }
       if (op.kind === 'bill') {
-        const want = [op.r.n, 'Expense', op.r.c, op.r.a, '', op.r.g, 'Once', toSerial(op.r.d), '', 'Added in the app'];
+        const want = slot({ t: 'Expense', to: '', f: 'Once', first: op.r.d, last: '', note: 'Added in the app', ...op.r });
         const got = await read(`Scheduled!A${SCHED_FIRST}:J${SCHED_LAST}`);
         if (got.some(r => same(want, r))) return;
-        let i = 0; while (i <= SCHED_LAST - SCHED_FIRST && !blank(got[i])) i++;
-        if (i > SCHED_LAST - SCHED_FIRST) throw new ApiError('full', 'All 100 Scheduled slots are used.');
-        const at = `Scheduled!A${SCHED_FIRST + i}:J${SCHED_FIRST + i}`;
+        const at = free(got);
         await write([{ range: at, values: [want] }]);
         if (!same(want, (await read(at))[0])) throw new ApiError('check', 'The bill didn’t save as expected. Check the Scheduled tab.');
+        return;
+      }
+      if (op.kind === 'sched') {
+        // change or end one Scheduled row, and add its follow-up row in the same request
+        const all = `Scheduled!A${SCHED_FIRST}:J${SCHED_LAST}`, want = op.add && slot(op.add), col = { g: 5, first: 7, last: 8 };
+        const cells = r => Object.keys(op.set).map(k => [k, k === 'g' ? r.g : r[k] ? toSerial(r[k]) : '']);
+        const has = (row, l) => l.every(([k, v]) => same([v], [row?.[col[k]]])), full = r => ['g', 'first', 'last'].map(k => [k, k === 'g' ? r.g : r[k] ? toSerial(r[k]) : '']);
+        const got = await read(all), now = got[op.slot - SCHED_FIRST], set = has(now, cells(op.set)), added = !want || got.some(r => same(want, r));
+        if (set && added) return; // an earlier try got through
+        if (String(cell(now?.[0])) !== op.was.n || !set && !has(now, full(op.was))) throw new ApiError('check', `Scheduled row ${op.slot} has changed or moved in the workbook, so it was left alone. Remove this and try again.`);
+        const at = !added && free(got);
+        await write([...(set ? [] : cells(op.set).map(([k, v]) => ({ range: `Scheduled!${'ABCDEFGHIJ'[col[k]]}${op.slot}`, values: [[v]] }))), ...(at ? [{ range: at, values: [want] }] : [])]);
+        const back = await read(all);
+        if (!has(back[op.slot - SCHED_FIRST], cells(op.set)) || want && !back.some(r => same(want, r))) throw new ApiError('check', 'The change didn’t save as expected. Check the Scheduled tab.');
         return;
       }
       if (op.kind === 'edit') {
