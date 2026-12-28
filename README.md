@@ -14,6 +14,7 @@ First-time setup is in [SETUP.md](SETUP.md).
 | `sheets.js` | Google sign-in and every Sheets API call |
 | `app.js`, `app.css`, `icons.js`, `index.html` | The screens |
 | `desk.css` | The computer layout, loaded from 1000px wide. Its code is the "desktop layout" part of `app.js`. |
+| `link.js` | Always-on sync: the Apps Script the owner deploys, and its link |
 | `store.js` | Storage on the phone: last copy of the data, unsent entries, the Google pass |
 | `versions.js` | Version number and what changed in each |
 | `sw.js` | Lets the app open offline |
@@ -28,6 +29,8 @@ First-time setup is in [SETUP.md](SETUP.md).
 - The Google pass lasts about an hour. When it runs low and nothing is open or being typed, the app goes to Google and straight back (`prompt=none`) for a new one. If Google shows a page instead, it stops trying after two goes, until the next sign-in by hand.
 - Every screen that names a lowest point uses `stretches` in `model.js`.
 - The With everyday figures are an estimate (`everyday` and `realistic` in `model.js`) and never change the scheduled ones. Home and Safe to spend use the scheduled ones only.
+- With always-on sync, requests go to an Apps Script web app in the owner's account instead of the Sheets API. It runs as the owner and is open to anyone who has its 256-bit key, so the link is as good as the workbook. It writes only to the five tabs the app writes to and refuses the login tabs. The key is made on the device and kept in its browser storage. If the app starts writing to another tab, the script needs updating too.
+- Forecasts up to 5 years: the workbook's Calendar is used through `ForecastEnd`; after that `later()` in model.js repeats the schedule by the Register's date rules. Card bills that far out count only their estimate.
 - A new policy writes only the yellow cells of the Policies tab. A new credit score adds a row to Credit Log, columns A to C.
 - The pass stays on the phone. The Face ID lock hides the screen; it doesn't encrypt the stored copy.
 - A push to `main` reaches phones by itself. The open app checks every 3 minutes and each time it comes to the front, then reloads only when nothing is open, being typed or being sent.

@@ -51,7 +51,22 @@ export function returned() {
 export const revoke = token => { try { google.accounts.oauth2.revoke(token, () => {}); } catch { /* it lapses within the hour */ } };
 
 /* ---------- calls ---------- */
-export function client(id, token) {
+// With a `link` (see link.js) requests go through the owner's Apps Script; otherwise straight to Google with a token.
+export function client(id, token, link) {
+  // text/plain keeps this a simple request, because Apps Script can't answer a CORS preflight
+  const ask = async body => {
+    let r, o;
+    try { r = await fetch(link.url, { method: 'POST', body: JSON.stringify({ key: link.key, ...body }), cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(60000) }); } catch { throw new ApiError('net', 'No connection.'); }
+    try { o = await r.json(); } catch { throw r.status === 429 || r.status >= 500 ? new ApiError('busy', 'Google is busy. It will try again.') : new ApiError('link', 'The sync script didn’t answer. Check that it’s deployed with access set to Anyone.'); }
+    if (o.ok) return o;
+    const m = String(o.error || '');
+    if (/wrong key/.test(m)) throw new ApiError('link', 'The sync key doesn’t match the script.');
+    if (/Sheets is not defined/.test(m)) throw new ApiError('link', 'Add the Google Sheets API under Services in the script, then deploy a new version.');
+    if (/not found/i.test(m)) throw new ApiError('missing', 'The script can’t find the workbook.');
+    if (/permission|not allowed|protected/i.test(m)) throw new ApiError('denied', 'The script isn’t allowed to do that in the workbook.');
+    if (/invalid|unable to parse|exceeds grid/i.test(m)) throw new ApiError('bad', m);
+    throw new ApiError('busy', 'Google Sheets is busy. It will try again.');
+  };
   const call = async (path, opt = {}) => {
     let r;
     try {
@@ -66,8 +81,8 @@ export function client(id, token) {
     throw new ApiError('bad', m || 'Google Sheets refused the request.');
   };
   const qs = 'valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER';
-  const read = async range => (await call(`/values/${encodeURIComponent(range)}?${qs}`)).values || [];
-  const write = data => call('/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data }) });
+  const read = link ? async range => (await ask({ read: [range] })).read[0] : async range => (await call(`/values/${encodeURIComponent(range)}?${qs}`)).values || [];
+  const write = link ? data => ask({ write: data }) : data => call('/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data }) });
   const blank = r => !r || r.every(x => x === '' || x === null || x === undefined);
   const cell = x => x === null || x === undefined ? '' : x;
   const same = (want, got) => want.every((w, i) => typeof w === 'number' ? typeof got?.[i] === 'number' && Math.abs(got[i] - w) < .005 : String(cell(got?.[i])) === String(w));
@@ -95,6 +110,7 @@ export function client(id, token) {
   const led = r => [toSerial(r.d), r.t, r.c, r.s, r.a, r.to, r.g, r.p, r.note || ''];
   return {
     async load() {
+      if (link) { const k = Object.keys(RANGES), o = await ask({ read: k.map(x => RANGES[x]) }); return Object.fromEntries(k.map((x, i) => [x, o.read[i]])); }
       const k = Object.keys(RANGES), r = await call('/values:batchGet?' + k.map(x => 'ranges=' + encodeURIComponent(RANGES[x])).join('&') + '&' + qs);
       return Object.fromEntries(k.map((x, i) => [x, r.valueRanges[i].values || []]));
     },
