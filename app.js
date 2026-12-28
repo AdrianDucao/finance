@@ -584,17 +584,19 @@ function linkSetup() {
   cfg.key ||= newKey(); saveCfg();
   const step = (t, x = '') => `<li><p>${t}</p>${x}</li>`;
   const d = show(X_('Always-on sync') + `<div class="say">A small script in your own Google account does the syncing, so the app never has to sign in. It takes about 5 minutes, once, and is easiest on a computer.</div>
-<div class="lab">Already set up on another device? Copy the link there and paste it at the bottom here.</div>
+<div class="lab"><b>Already set up on another device?</b> Skip the steps. There, open Always-on sync and choose Copy link for another device. Paste that link at the bottom here.</div>
 <div class="card"><ol class="steps">${step('Copy the script. It’s made for your workbook.', '<button class="mini" id="ls">Copy the script</button>')}${step('Open a new Apps Script project, with the Google account that owns the workbook.', '<a class="mini" href="https://script.google.com/create" target="_blank" rel="noopener">Open Apps Script</a>')}${step('Delete what’s in the editor, paste the script, and save.')}${step('Beside <b>Services</b>, click <b>+</b>, pick <b>Google Sheets API</b>, and click <b>Add</b>.')}${step('Click <b>Deploy > New deployment</b>. Beside “Select type”, click the gear and pick <b>Web app</b>.')}${step('Set Execute as to <b>Me</b> and Who has access to <b>Anyone</b>. Click <b>Deploy</b>.')}${step('Click <b>Authorize access</b> and allow it. If Google says it hasn’t verified the app, that’s because the script is your own: open <b>Advanced</b> and continue.')}${step('Copy the <b>Web app</b> URL and paste it here.')}</ol></div>
 <label class="fld">Web app URL or link<input id="lu" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"></label><p class="err" id="le"></p><button class="go o" id="lgo">Connect</button><div class="lab">The link lets whoever has it read and change your workbook, without your Google password. The script can’t open the Logins tab. Keep the link to yourself.</div>`);
-  $('ls').onclick = () => copy(script(cfg.book, cfg.key), 'Script copied');
+  $('ls').onclick = () => { cfg.made = true; saveCfg(); copy(script(cfg.book, cfg.key), 'Script copied'); };
   $('lgo').onclick = async () => {
-    const l = parseLink($('lu').value, cfg.key), b = $('lgo'); $('le').textContent = l ? '' : 'Paste the full address. It ends in /exec.'; if (!l) return;
+    // A bare address only works with this device's own key, so only after the script was copied here
+    const v = $('lu').value, l = parseLink(v, cfg.made ? cfg.key : ''), b = $('lgo'), send = 'On the device where sync already works, open Settings > Always-on sync, choose Copy link for another device, and paste that whole link here.';
+    $('le').textContent = l ? '' : parseLink(v, 'x') ? 'This address is missing its key. ' + send : /\/exec#/.test(v) ? 'The end of this link got cut off. ' + send : 'Paste the full address. It ends in /exec, or has a long code after it.'; if (!l) return;
     b.disabled = true; b.textContent = 'Checking…';
     try {
       const got = await client(cfg.book, '', l).load(); if (!build(got, T).accounts.length) throw new ApiError('bad', 'The script answered, but not with your workbook.');
-      cfg.link = l; delete cfg.key; problem = ''; saveCfg(); d.close(); toast('Always-on sync is on'); view(); status(); sync(true);
-    } catch (e) { $('le').textContent = e.message === 'No connection.' ? 'Couldn’t reach the script. Check the address, and that access is set to Anyone.' : e.message; b.disabled = false; b.textContent = 'Connect'; }
+      cfg.link = l; delete cfg.key; delete cfg.made; problem = ''; saveCfg(); d.close(); toast('Always-on sync is on'); view(); status(); sync(true);
+    } catch (e) { $('le').textContent = e.message === 'No connection.' ? 'Couldn’t reach the script. Check the address, and that access is set to Anyone.' : /key doesn’t match/.test(e.message) ? 'That key isn’t the one in the script. ' + send : e.message; b.disabled = false; b.textContent = 'Connect'; }
   };
 }
 
