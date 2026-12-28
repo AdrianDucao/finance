@@ -2,7 +2,10 @@
 
 Newest first. Times are Manila. The code in brackets is the commit that holds each version. This file is made from `versions.js`.
 
-## 1.12 (2026-12-28)
+## 1.13 (2026-12-28)
+- Insurance policies and Safe to spend today have an arrow, so it's clear they open. Rows stand out more under the mouse on a computer.
+
+## 1.12 (2026-12-28) [`6015f06`](https://github.com/AdrianDucao/finance/tree/6015f06)
 - In Safety net, an insurance policy opens to show its details: insurer, policy number, premium, dates, beneficiary, contacts and notes.
 
 ## 1.11 (2026-12-28) [`e8ecc37`](https://github.com/AdrianDucao/finance/tree/e8ecc37)

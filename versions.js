@@ -1,7 +1,10 @@
 // Every version, newest first. The app and CHANGELOG.md both come from this list:
 // add an entry here, then run `npm run changelog`.
 export const VERSIONS = [
-  { v: '1.12', d: '2026-12-28', commit: '', what: [
+  { v: '1.13', d: '2026-12-28', commit: '', what: [
+    "Insurance policies and Safe to spend today have an arrow, so it's clear they open. Rows stand out more under the mouse on a computer.",
+  ] },
+  { v: '1.12', d: '2026-12-28', commit: '6015f06', what: [
     "In Safety net, an insurance policy opens to show its details: insurer, policy number, premium, dates, beneficiary, contacts and notes.",
   ] },
   { v: '1.11', d: '2026-12-28', commit: 'e8ecc37', what: [
