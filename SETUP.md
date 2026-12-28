@@ -43,6 +43,7 @@ Nothing changes in Google's settings. The computer starts read-only: turn on **S
 
 - **The Google window doesn't come back:** tap **Use a full-page sign-in instead**.
 - **`origin_mismatch` or `redirect_uri_mismatch`:** compare the two addresses in step 1 letter by letter. Google can take from 5 minutes to a few hours to apply a change.
+- **It keeps asking you to sign in:** the redirect address in step 1 must be exactly right, and the browser must be signed in to Google. If you use more than one Google account there, fill in **Settings > Google email**.
 - **`client_user_mismatch`:** you signed in with a different Google account from the one that made the project.
 - **"The Google Sheets API isn't turned on":** do step 2, then wait a few minutes.
 

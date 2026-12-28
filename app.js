@@ -1,4 +1,4 @@
-import { build, calc, forecast, planRows, billDue, fits, edited, differs, needs, TYPES, r2, plus, days, addMonths } from './model.js';
+import { build, calc, forecast, stretches, tightest, dips, safe, POLICY_TYPES, toSerial, planRows, billDue, fits, edited, differs, needs, TYPES, r2, plus, days, addMonths, monthDays } from './model.js';
 import { client, signIn, signInRedirect, loadGoogle, googleReady, returned, revoke, appUrl, ApiError } from './sheets.js';
 import * as store from './store.js';
 import { ic } from './icons.js';
@@ -34,6 +34,7 @@ const signedIn = () => pass && pass.until > Date.now();
 const big = matchMedia('(min-width:1000px)'), wide = () => big.matches, touch = matchMedia('(pointer:coarse)').matches;
 const DEV = touch ? 'phone' : 'computer', TAP = touch ? 'Tap' : 'Click', BIO = touch ? 'Face ID' : 'Touch ID or Windows Hello';
 const HOR = 39, END = () => plus(T, HOR);
+let bM = '', st = [], tight = null; // month shown in Bills ('' = the coming weeks), the planned pool day by day, its lowest point
 
 /* ---------- names, icons ---------- */
 const LOOK = [[/grocer|market/i, 'basket', 'c', 'Groceries'], [/food|eating|dining/i, 'fork', 'a', 'Eating out'], [/transport|ride/i, 'car', 'b', 'Transport'], [/^cash (budget|exp)/i, 'cash', 'd', 'Cash'], [/^misc/i, 'bag', 'e', 'Misc'], [/utilit/i, 'bolt', 'd', 'Utilities'], [/health|medic/i, 'heart', 'e', 'Health'], [/subscr/i, 'loop', 'b', 'Subscriptions'], [/fees?$/i, 'tag', '', ''], [/educ/i, 'book', 'b', ''], [/house|repair/i, 'tool', 'd', 'Household'], [/personal care/i, 'star', 'e', ''], [/gift/i, 'gift', 'a', 'Gifts'], [/insur/i, 'shield', 'c', ''], [/travel/i, 'plane', 'b', 'Travel'], [/loan/i, 'bank', '', 'Loan'], [/credit line/i, 'card', 'a', 'Credit line'], [/tax/i, 'building', '', '']];
@@ -92,7 +93,7 @@ function status() {
   let t = 'Synced', c = '';
   if (cfg.demo) { t = 'Sample data'; c = 'need'; }
   else if (busy) t = 'Syncing';
-  else if (!signedIn()) { t = navigator.onLine ? TAP + ' to sync' : 'Offline'; c = 'off'; }
+  else if (!signedIn()) { t = !navigator.onLine ? 'Offline' : canAuto() ? 'Syncing' : 'Sign in to sync'; c = canAuto() && navigator.onLine ? '' : 'off'; }
   else if (problem) { t = 'Try again'; c = 'off'; }
   if (!cfg.demo && w && !busy) { t = cfg.write ? w + ' to send' : w + ' on ' + DEV + ' only'; c = signedIn() && !problem ? 'need' : 'off'; }
   s.className = 'pill ' + c; s.textContent = t;
@@ -103,7 +104,7 @@ function status() {
 // Always called from a tap, so iOS allows the Google window
 function connect(write = cfg.write) {
   if (!googleReady()) { loadGoogle().then(() => toast('Ready. ' + TAP + ' once more to sign in.'), e => toast(e.message)); return Promise.resolve(false); }
-  return signIn(cfg.client, write).then(async p => { pass = p; problem = ''; await store.set('pass', p); sync(); return true; }, e => {
+  return signIn(cfg.client, write).then(async p => { pass = p; problem = ''; setAuto({ tries: Math.min(1, auto().tries || 0) }); await store.set('pass', p); sync(); return true; }, e => {
     toast(e.message, e.code === 'popup' || e.code === 'closed' ? ['Other way', () => signInRedirect(cfg.client, write)] : null); return false;
   });
 }
@@ -115,15 +116,17 @@ function toast(m, act) { clearTimeout(tt); $('toast').innerHTML = `<span>${esc(m
 /* ---------- home, bills, ledger ---------- */
 const opens = e => e.k === 'card' || days(T, e.d) <= e.w;
 const near = () => cur.evs.filter(e => e.d <= END());
-const pts = () => { const o = [[0, cur.pool]], l = near(); for (let i = 0; i <= HOR; i++) { const d = plus(T, i), x = l.filter(e => i ? e.d === d : e.d <= d).pop(), v = x ? x.after : o[o.length - 1][1]; if (i) o.push([i, v]); else if (x) o[0] = [0, v]; } return o; };
+// Home's chart reaches past the tightest day, up to three months out
+const span = () => Math.min(92, Math.max(HOR, days(T, tight.d) + 7));
+const pts = () => { const o = [[0, cur.pool]], z = span(), l = cur.evs.filter(e => e.d <= plus(T, z)); for (let i = 0; i <= z; i++) { const d = plus(T, i), x = l.filter(e => i ? e.d === d : e.d <= d).pop(), v = x ? x.after : o[o.length - 1][1]; if (i) o.push([i, v]); else if (x) o[0] = [0, v]; } return o; };
 const smooth = p => p.slice(1).reduce((d, [x, y], i) => { const [a, b] = p[i], m = (a + x) / 2; return d + `C${m} ${b} ${m} ${y} ${x} ${y}`; }, 'M' + p[0][0] + ' ' + p[0][1]);
 const niceTop = (v, f) => Math.max(v, f * 1.2, 1);
 function chart() {
   const w = $('chart').clientWidth; if (!w || !line) return;
   const h = $('chart').clientHeight || 176, n = line.length - 1, mx = niceTop(Math.max(...line.map(p => p[1])), cfg.floor), mn = Math.min(0, ...line.map(p => p[1]));
-  const X = i => i / n * (w - 26), Y = v => h - 14 - (v - mn) / (mx - mn) * (h - 44), pt = line.map(([i, v]) => [X(i), Y(v)]), d = smooth(pt) + 'H' + w, lo = line.reduce((a, b) => b[1] < a[1] ? b : a), s = pk === null ? line[0] : line[pk], x = Math.max(9, Math.min(w - 9, X(s[0]))), y = Y(s[1]);
+  const X = i => i / n * (w - 26), Y = v => h - 14 - (v - mn) / (mx - mn) * (h - 44), pt = line.map(([i, v]) => [X(i), Y(v)]), d = smooth(pt) + 'H' + w, s = pk === null ? line[0] : line[pk], x = Math.max(9, Math.min(w - 9, X(s[0]))), y = Y(s[1]);
   $('pool').innerHTML = cents(pk ? s[1] : cur.pool); $('when').textContent = pk ? 'Planned for ' + wd(plus(T, pk)).slice(0, 3) + ', ' + sd(plus(T, pk)) : 'Spending pool';
-  $('low').innerHTML = lo[1] < cfg.floor ? `<span class="low">Dips to ${P(lo[1])} on ${sd(plus(T, lo[0]))}</span>` : `Never below ${P(lo[1])} through ${sd(END())}`;
+  $('low').innerHTML = `<span class="${tight.bal < cfg.floor ? 'low' : ''}">Tightest: ${P(tight.bal)} ${tight.d === T ? 'today' : 'on ' + sd(tight.d)}</span>`;
   $('chart').setAttribute('viewBox', `0 0 ${w} ${h}`);
   $('chart').innerHTML = `<defs><linearGradient id="gr" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ff5a1f" stop-opacity=".34"/><stop offset="1" stop-color="#ff5a1f" stop-opacity="0"/></linearGradient></defs><path d="${d}V${h}H0z" fill="url(#gr)"/><path d="M0 ${Y(cfg.floor)}H${w}" stroke="var(--mut)" stroke-width="1.2" stroke-dasharray="2 5" stroke-linecap="round"/><text x="${w - 20}" y="${Y(cfg.floor) - 6}" text-anchor="end" font-size="13" fill="var(--mut)">${P0(cfg.floor)} floor</text><path d="${d}" fill="none" stroke="#ff5a1f" stroke-width="3" stroke-linecap="round"/>${pk !== null ? `<path d="M${x} 6V${h}" stroke="var(--ink)" stroke-width="1.2"/>` : ''}<circle cx="${x}" cy="${y}" r="7" fill="#ff5a1f" stroke="var(--bg)" stroke-width="3"/>`;
 }
@@ -137,18 +140,14 @@ function accts() {
 }
 function draw() {
   if (!M) return;
-  cur = calc(M, q); line = pts(); chart(); accts(); status();
-  $('cend').textContent = sd(END()); $('bthru').textContent = 'Going out through ' + sd(END()); $('mtit').textContent = LM[mi(T)] + ' so far';
+  cur = calc(M, q); st = stretches(M, cur); tight = tightest(st); line = pts(); chart(); accts(); status();
+  $('cend').textContent = sd(plus(T, line.length - 1)); $('mtit').textContent = LM[mi(T)] + ' so far';
   const l = near();
   $('next').innerHTML = l.slice(0, 6).map((e, i) => `<button class="tick ${i ? '' : 'hot'}" data-ev="${esc(e.id)}">${tile(em(e))}<b>${esc(nice(e.n))}</b><strong>${e.g > 0 ? '+' : ''}${P(Math.abs(e.g))}</strong><small>${sd(e.d)}</small></button>`).join('');
   const inc = cur.inc(cur.ym), exp = cur.exp(cur.ym), m = Math.max(inc, exp, 1), lf = r2(inc - exp);
   $('flow').innerHTML = `<div><span>Income</span><span>${P(inc)}</span></div><i style="width:${Math.max(0, inc / m * 100)}%"></i><div><span>Spending</span><span>${P(exp)}</span></div><i style="width:${Math.max(0, exp / m * 100)}%"></i><p><span>${lf < 0 ? 'Overspent' : 'Left over'}</span><strong>${P(Math.abs(lf))}</strong></p>`;
-  $('btot').innerHTML = cents(-sum(l.filter(e => e.g < 0).map(e => e.g)) || 0);
-  const ds = [...new Set(l.map(e => e.d))];
-  $('days').innerHTML = ds.map(d => `<button data-day="${d}" class="${l.some(e => e.d === d && e.g > 0) ? 'p' : ''}" aria-label="${sd(d)}"><small>${wd(d).slice(0, 3)}</small>${+d.slice(8)}<u></u></button>`).join('');
-  $('blist').innerHTML = ds.map(d => `<div class="day" id="d${d}">${wd(d)}<span>${sd(d)}</span></div><div class="card">${l.filter(e => e.d === d).map(bill).join('')}</div>`).join('') || '<p class="empty">Nothing scheduled.</p>';
-  if (wide()) { calendar(); homeDesk(); }
-  ledger(); hub(); const h = location.hash.slice(1); if (PG[h]) page(h);
+  if (wide()) homeDesk();
+  bills(); safeCard(); ledger(); hub(); const h = location.hash.slice(1); if (PG[h]) page(h);
 }
 const allRows = () => { const z = cur.over; return cur.rows.slice().reverse().concat(M.recent.map(r => ({ ...r, id: 'r' + r.row, ...(z[r.row] || {}) }))).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0); };
 function ledger() {
@@ -173,9 +172,8 @@ function view() {
 const go = v => { if (location.hash === '#' + v) view(); else location.hash = v; };
 
 /* ---------- more pages ---------- */
-const lowOf = l => { let i = 0; l.forEach((v, j) => { if (v < l[i]) i = j; }); return i; };
 const tot = (l, v, s) => `<div class="hero"><p>${l}</p><div class="big">${v}</div>${s ? `<p>${s}</p>` : ''}</div>`;
-const head = t => `<div class="sec"><h2>${t}</h2></div>`, card = h => h ? `<div class="card">${h}</div>` : '<p class="empty">Nothing here yet.</p>';
+const head = (t, b = '') => `<div class="sec"><h2>${t}</h2>${b}</div>`, card = h => h ? `<div class="card">${h}</div>` : '<p class="empty">Nothing here yet.</p>';
 const li = (t, n, s, v, v2, x = '') => `<${x ? 'button' : 'div'} class="li" ${x}>${t}<div class="g"><b>${esc(n)}</b>${s ? `<small>${s}</small>` : ''}</div><div class="n">${v}${v2 ? `<small>${v2}</small>` : ''}</div></${x ? 'button' : 'div'}>`;
 const prog = (p, hot) => `<div class="pr"><i style="width:${Math.max(p > 0 ? 2 : 0, Math.min(100, p || 0))}%;${hot ? 'background:var(--hot)' : ''}"></i></div>`;
 const seg = (a, on, k) => `<div class="seg" style="margin:16px 16px 0">${a.map((x, i) => `<button data-${k}="${i}" aria-pressed="${i === on}">${x}</button>`).join('')}</div>`;
@@ -204,7 +202,7 @@ function fdraw() {
   const x = X(fS + 1), v = $('fg'); v.setAttribute('viewBox', `0 0 ${w} ${h}`);
   v.innerHTML = `<defs><linearGradient id="gf" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ff5a1f" stop-opacity=".28"/><stop offset="1" stop-color="#ff5a1f" stop-opacity="0"/></linearGradient></defs><g font-size="13" fill="var(--mut)">${g}${m}</g><path d="${ln(a)}V${Y(0)}H${X(0)}z" fill="url(#gf)"/><path d="M54 ${Y(cfg.floor)}H${w - 20}" stroke="var(--hott)" stroke-width="1.3" stroke-dasharray="2 5" stroke-linecap="round"/><path d="M${x} 6V${h - 26}" stroke="var(--ink)" stroke-width="1.2"/><path d="${ln(b)}" fill="none" stroke="var(--ink)" stroke-width="2.6" stroke-dasharray="7 6" stroke-linecap="round"/><path d="${ln(a)}" fill="none" stroke="#ff5a1f" stroke-width="3.2" stroke-linecap="round"/><circle cx="${x}" cy="${Y(b[fS + 1])}" r="6.5" fill="var(--ink)" stroke="var(--bg)" stroke-width="3"/><circle cx="${x}" cy="${Y(a[fS + 1])}" r="7" fill="#ff5a1f" stroke="var(--bg)" stroke-width="3"/>`;
   const kv = (l, v, c = '') => `<div class="kv"><span>${l}</span><b class="${c}">${v}</b></div>`;
-  $('fm').innerHTML = head(mLong(s.m)) + card(kv('Starts with', P(s.open)) + kv('Income', (cfg.hide ? '' : '+') + P(s.inc), 'in') + kv('Bills', P(-s.bills || 0)) + kv('Savings and transfers', P(-s.saves || 0)) + kv('Ends with', P(s.close)) + kv('Lowest point in the month', P(s.low), s.low < cfg.floor ? 'low' : '') + kv('Everyday spending, estimated', P(-s.ev || 0)));
+  $('fm').innerHTML = head(mLong(s.m)) + card(kv('Starts with', P(s.open)) + kv('Income', (cfg.hide ? '' : '+') + P(s.inc), 'in') + kv('Bills', P(-s.bills || 0)) + kv('Savings and transfers', P(-s.saves || 0)) + kv('Ends with', P(s.close)) + kv('Lowest point, ' + sd(s.lowD), P(s.low), s.low < cfg.floor ? 'low' : '') + kv('Everyday spending, estimated', P(-s.ev || 0)));
 }
 const R_ = {
   accounts() {
@@ -217,8 +215,8 @@ const R_ = {
     return tot((net < 0 ? 'Overspent in ' : 'Left over in ') + LM[mi(m)], cents(Math.abs(net)), pct(net, inc[cfM]) + `Your target is ${target()}.`) + `<div class="mb">${inc.map((v, i) => `<button data-cm="${i}" aria-pressed="${i === cfM}" aria-label="${mLong(ms[i])}"><div><i style="height:${Math.max(0, v / mx * 100)}%"></i><i style="height:${Math.max(0, ex[i] / mx * 100)}%"></i></div>${MO[mi(ms[i])][0]}</button>`).join('')}</div><div class="card flow" style="margin-top:14px"><div><span><u></u>Income</span><span>${P(inc[cfM])}</span></div><div style="margin:0"><span><u class="o"></u>Spending</span><span>${P(ex[cfM])}</span></div></div>` + head('Where it went') + card(l.map(([c, v, p]) => li(tile(cm(c)), cm(c)[2], prog(v / l[0][1] * 100), P(v), v === p ? 'Same as ' + MO[mi(pm)] : P0(Math.abs(v - p)) + (v > p ? ' more' : ' less'))).join(''));
   },
   forecast() {
-    const f = FC(), i = lowOf(f.map(x => x.low)), neg = f.find(x => x.day < 0), t = f[11 - mi(T)];
-    return `<div id="fh"></div><div><svg id="fg" class="ar" role="img" aria-label="Projected spending pool at each month end, scheduled items only and with everyday spending"></svg></div>` + seg(['3 months', '6 months', '1 year', 'All'], [3, 6, 12, 16].indexOf(fR), 'fr') + `<div class="two" style="padding-top:16px"><div class="st"><small>Tightest, scheduled only</small>${P0(f[i].low)}<small>${mLong(f[i].m)}, ${P0(Math.abs(f[i].low - cfg.floor))} ${f[i].low < cfg.floor ? 'below' : 'above'} floor</small></div><div class="st"><small>With everyday spending</small>${neg ? '<span class="low">Below zero</span>' : 'Above zero'}<small>${neg ? 'by the end of ' + mLong(neg.m) : 'all 16 months'}</small></div></div><div id="fm"></div><div class="say">Everyday spending is an estimate: about ${P0(M.everyday)} a month for groceries, eating out, miscellaneous and subscriptions, your average over the past year. The truth is probably between the two lines.</div>` + (M.yearTarget ? head('Year-end target') + `<div class="card flow"><div><span>Projected Dec 31, scheduled only</span><span>${P(t.close)}</span></div>${prog(t.close / M.yearTarget * 100, 1)}<div style="margin:12px 0 0"><span>Target</span><span>${P(M.yearTarget)}</span></div></div>` : '') + head('Month by month') + '<p class="lab" style="padding-top:0">Scheduled only, then with everyday spending</p>' + card(f.map((x, j) => `<button class="kv" data-fm="${j}"><span>${mLong(x.m)}</span><b>${P(x.close)}<small class="${x.day < 0 ? 'low' : ''}">${P(x.day)}</small></b></button>`).join(''));
+    const f = FC(), neg = f.find(x => x.day < 0), t = f[11 - mi(T)];
+    return `<div id="fh"></div><div><svg id="fg" class="ar" role="img" aria-label="Projected spending pool at each month end, scheduled items only and with everyday spending"></svg></div>` + seg(['3 months', '6 months', '1 year', 'All'], [3, 6, 12, 16].indexOf(fR), 'fr') + `<div class="two" style="padding-top:16px"><div class="st"><small>Tightest, scheduled only</small>${P(tight.bal)}<small>${dOn(tight)}, ${P0(Math.abs(tight.bal - cfg.floor))} ${tight.bal < cfg.floor ? 'below' : 'above'} floor</small></div><div class="st"><small>With everyday spending</small>${neg ? '<span class="low">Below zero</span>' : 'Above zero'}<small>${neg ? 'by the end of ' + mLong(neg.m) : 'all 16 months'}</small></div></div><div id="fm"></div><div class="say">Everyday spending is an estimate: about ${P0(M.everyday)} a month for groceries, eating out, miscellaneous and subscriptions, your average over the past year. The truth is probably between the two lines.</div>` + tightList() + (M.yearTarget ? head('Year-end target') + `<div class="card flow"><div><span>Projected Dec 31, scheduled only</span><span>${P(t.close)}</span></div>${prog(t.close / M.yearTarget * 100, 1)}<div style="margin:12px 0 0"><span>Target</span><span>${P(M.yearTarget)}</span></div></div>` : '') + head('Month by month') + '<p class="lab" style="padding-top:0">Scheduled only, then with everyday spending</p>' + card(f.map((x, j) => `<button class="kv" data-fm="${j}"><span>${mLong(x.m)}<small class="${x.low < cfg.floor ? 'low' : ''}">Low ${P(x.low)}, ${sd(x.lowD)}</small></span><b>${P(x.close)}<small class="${x.day < 0 ? 'low' : ''}">${P(x.day)}</small></b></button>`).join(''));
   },
   budget() {
     const l = catsOf(cur.ym).map(c => [c, cur.cat(c, cur.ym), cur.budget[c] || 0]), on = l.filter(x => x[2] > 0).sort((a, b) => b[1] / b[2] - a[1] / a[2]), no = l.filter(x => !x[2] && x[1] > 0).sort((a, b) => b[1] - a[1]), b = sum(on.map(x => x[2])), s = cur.exp(cur.ym), d = r2(b - s), mn = LM[mi(T)];
@@ -240,7 +238,7 @@ const R_ = {
   },
   safety() {
     const cash = sum(names('Cash').map(B)), av = M.monthly || 1, f = FC().map(x => x.low), T3 = shocks(), hit = T3.reduce((s, v, i) => s + (shock[i] ? v[1] : 0), 0), lo = r2(Math.min(...f) - hit);
-    return tot('Your cash would last', `${Math.floor(cash / av * 30.4)} days`, `${P0(cash)} against about ${P0(av)} of spending a month`) + head('Test a bad month') + card(T3.map((x, i) => `<button class="li" data-sh="${i}" role="switch" aria-checked="${!!shock[i]}"><div class="g"><b>${esc(x[0])}</b><small>${P0(x[1])}</small></div><span class="sw"></span></button>`).join('')) + `<div class="verdict ${lo < cfg.floor ? 'no' : ''}"><h2>${lo < 0 ? 'You would run short' : lo < cfg.floor ? 'Below your floor' : 'You would be fine'}</h2><p>Your tightest point would be ${P(lo)}, counting scheduled items only.</p></div>` + head('Insurance') + card(M.policies.map(p => li(tile(['shield', 'c']), p.n, [p.next ? 'Renews ' + sd(p.next) : '', p.from ? 'on ' + esc(an(p.from)) : ''].join(' '), P0(p.cover), P0(p.prem) + ' a year')).join('')) + (M.score ? head('Credit score') + `<div class="card flow"><div class="big" style="display:block;margin:0">${cfg.hide ? '•••' : M.score.v}</div><p style="border:0;padding:0;color:var(--mut);display:block">Last entered ${sd(M.score.d)}</p></div>` : '');
+    return tot('Your cash would last', `${Math.floor(cash / av * 30.4)} days`, `${P0(cash)} against about ${P0(av)} of spending a month`) + head('Test a bad month') + card(T3.map((x, i) => `<button class="li" data-sh="${i}" role="switch" aria-checked="${!!shock[i]}"><div class="g"><b>${esc(x[0])}</b><small>${P0(x[1])}</small></div><span class="sw"></span></button>`).join('')) + `<div class="verdict ${lo < cfg.floor ? 'no' : ''}"><h2>${lo < 0 ? 'You would run short' : lo < cfg.floor ? 'Below your floor' : 'You would be fine'}</h2><p>Your tightest point would be ${P(lo)}, counting scheduled items only.</p></div>` + head('Insurance', '<button data-pol>Add a policy</button>') + card(cur.policies.map(p => li(tile(['shield', 'c']), p.n, [p.next ? 'Renews ' + sd(p.next) : '', p.from ? 'on ' + esc(an(p.from)) : '', p.op ? '(not in the workbook yet)' : ''].filter(Boolean).join(' '), P0(p.cover), p.prem ? P0(p.prem) + ' a year' : 'Paid once')).join('')) + head('Credit score', '<button data-score>Update</button>') + (cur.score ? `<div class="card flow"><div class="big" style="display:block;margin:0">${cfg.hide ? '•••' : cur.score.v}</div><p style="border:0;padding:0;color:var(--mut);display:block">As of ${sd(cur.score.d)}</p></div>` : '<p class="empty">No score yet.</p>');
   },
   year() {
     const y = T.slice(0, 4), ly = String(y - 1), i = yearSum(cur.inc, y), e = yearSum(cur.exp, y), Y = {}; M.hist.forEach(h => Y[h.m.slice(0, 4)] = h.nw); Y[y] = cur.nw;
@@ -250,7 +248,7 @@ const R_ = {
   },
   prefs() {
     const sw = (k, n, s, on = cfg[k]) => `<button class="li" data-set="${k}" role="switch" aria-checked="${!!on}"><div class="g"><b>${n}</b><small>${s}</small></div><span class="sw"></span></button>`, w = waiting().length;
-    return (cfg.demo ? '' : head('Workbook') + card(sw('write', 'Save entries to the workbook', cfg.write ? 'New entries go to your Ledger a few seconds after you save them' : 'Off. The app can only read, and entries stay on this ' + DEV) + li('', signedIn() ? 'Signed in' : 'Not signed in', signedIn() ? 'Google’s pass lasts until ' + new Date(pass.until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : 'Google asks again about once an hour', `<span class="mini">${signedIn() ? 'Sync now' : 'Sign in'}</span>`, '', 'data-sync') + (w ? li('', w + (w === 1 ? ' entry' : ' entries') + ' on this ' + DEV, 'Not in the workbook yet', '<span class="mini">Review</span>', '', 'data-stuck') : ''))) + head('Privacy') + card(sw('hide', 'Hide amounts', 'Covers every balance on screen') + (window.PublicKeyCredential ? sw('lock', 'Unlock with ' + BIO, 'Asks each time you open the app') : '')) + head('Your floor') + `<div class="card"><div class="li"><div class="g"><b>${P0(cfg.floor)}</b><small>The pool should never go below this</small></div><button class="x" data-fl="-1000" aria-label="Lower">−</button><button class="x" data-fl="1000" aria-label="Raise">+</button></div></div>` + head('About') + card(li('', 'Version ' + VERSION, 'Released ' + sd(VERSIONS[0].d), '<span class="mini">What changed</span>', '', 'data-ver')) + `<p class="foot">${cfg.demo ? '<button data-reset>Leave the sample and set up</button>' : '<button data-copy>Copy my setup</button><br><button data-redir>Sign in without the pop-up window</button><br><button data-reset>Sign out and clear this ' + DEV + '</button>'}</p>`;
+    return (cfg.demo ? '' : head('Workbook') + card(sw('write', 'Save entries to the workbook', cfg.write ? 'New entries go to your Ledger a few seconds after you save them' : 'Off. The app can only read, and entries stay on this ' + DEV) + li('', signedIn() ? 'Signed in' : 'Not signed in', signedIn() ? 'Google’s pass lasts until ' + new Date(pass.until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : canAuto() ? 'Signs in again by itself' : 'Automatic sign-in didn’t work here', `<span class="mini">${signedIn() ? 'Sync now' : 'Sign in'}</span>`, '', 'data-sync') + (auto().why || cfg.hint ? `<div class="kv"><label for="hint-in">Google email</label><input id="hint-in" type="email" autocomplete="email" placeholder="For automatic sign-in" style="width:200px" value="${esc(cfg.hint || '')}"></div>` : '') + (w ? li('', w + (w === 1 ? ' entry' : ' entries') + ' on this ' + DEV, 'Not in the workbook yet', '<span class="mini">Review</span>', '', 'data-stuck') : ''))) + head('Privacy') + card(sw('hide', 'Hide amounts', 'Covers every balance on screen') + (window.PublicKeyCredential ? sw('lock', 'Unlock with ' + BIO, 'Asks each time you open the app') : '')) + head('Your floor') + `<div class="card"><div class="li"><div class="g"><b>${P0(cfg.floor)}</b><small>The pool should never go below this</small></div><button class="x" data-fl="-1000" aria-label="Lower">−</button><button class="x" data-fl="1000" aria-label="Raise">+</button></div></div>` + head('About') + card(li('', 'Version ' + VERSION, 'Released ' + sd(VERSIONS[0].d), '<span class="mini">What changed</span>', '', 'data-ver')) + `<p class="foot">${cfg.demo ? '<button data-reset>Leave the sample and set up</button>' : '<button data-copy>Copy my setup</button><br><button data-redir>Sign in without the pop-up window</button><br><button data-reset>Sign out and clear this ' + DEV + '</button>'}</p>`;
   },
 };
 const catsOf = m => [...new Set([...M.expCats, ...Object.keys(M.byCat).filter(k => k.startsWith('Expense|') && M.byCat[k][m]).map(k => k.slice(8))])].filter(Boolean);
@@ -259,7 +257,7 @@ const monthsTo = d => d ? Math.max(0, (+d.slice(0, 4) - +T.slice(0, 4)) * 12 + m
 const avgLeft = () => { const ms = last12().slice(0, 11).filter(m => M.inc[m] || M.exp[m]); return ms.length ? r2(sum(ms.map(m => cur.inc(m) - cur.exp(m))) / ms.length) : 0; };
 const shocks = () => { const p = {}; cur.evs.filter(e => e.k === 'inc' && /pay|salary/i.test(e.c)).forEach(e => { const c = e.c.replace(/^Paycheck - /, ''); if (!p[c] && days(T, e.d) < 45) p[c] = e.g; }); return [...Object.entries(p).slice(0, 2).map(([c, g]) => [c + ' misses one paycheck', g]), ['A ₱20,000 emergency', 20000]]; };
 function look() {
-  const f = FC(), i = lowOf(f.map(x => x.low)), cs = catsOf(cur.ym), ov = cs.filter(c => cur.budget[c] && cur.cat(c, cur.ym) > cur.budget[c]).length, nb = cs.filter(c => !cur.budget[c] && cur.cat(c, cur.ym) > 0).length, cd = debtList().filter(a => a.cls === 'Card' && a.limit).map(a => [a.n, oweOf(a.n) / a.limit]).sort((a, b) => b[1] - a[1])[0], g = M.goals.filter(x => monthsTo(x.d) && B(x.a) < x.g).sort((a, b) => a.d < b.d ? -1 : 1)[0], o = [['forecast', 'cal', 'a', LM[mi(f[i].m)] + ' is your tightest month', P0(f[i].low) + ' at the lowest'], ['budget', 'tag', 'd', ov + (ov === 1 ? ' category' : ' categories') + ' over budget', nb + ' more have no budget']];
+  const cs = catsOf(cur.ym), ov = cs.filter(c => cur.budget[c] && cur.cat(c, cur.ym) > cur.budget[c]).length, nb = cs.filter(c => !cur.budget[c] && cur.cat(c, cur.ym) > 0).length, cd = debtList().filter(a => a.cls === 'Card' && a.limit).map(a => [a.n, oweOf(a.n) / a.limit]).sort((a, b) => b[1] - a[1])[0], g = M.goals.filter(x => monthsTo(x.d) && B(x.a) < x.g).sort((a, b) => a.d < b.d ? -1 : 1)[0], o = [['forecast', 'cal', 'a', (tight.d === T ? 'Today' : sd(tight.d)) + ' is your tightest day', P(tight.bal) + ' in the pool'], ['budget', 'tag', 'd', ov + (ov === 1 ? ' category' : ' categories') + ' over budget', nb + ' more have no budget']];
   if (cd && cd[1] > .3) o.push(['debts', 'card', 'e', an(cd[0]) + ' is ' + Math.round(cd[1] * 100) + '% used', 'High use can hurt your score']);
   if (g) o.push(['goals', 'plane', 'b', g.n + ' needs ' + P0((g.g - B(g.a)) / monthsTo(g.d)) + ' a month', 'To be ready by ' + sd(g.d)]);
   return o;
@@ -275,6 +273,60 @@ function page(p) {
   const fo = p === 'forecast'; $('bk').hidden = fo || wide(); $('pt').className = fo || wide() ? 'h1' : ''; if (wide()) columns(p);
   if (fo) { fdraw(); const g = $('fg'), mv = e => { const b = g.getBoundingClientRect(), i = Math.max(0, Math.min(fR - 1, Math.round((e.clientX - b.left - 54) / (b.width - 74) * fR) - 1)); if (i !== fS) { fS = i; fdraw(); } }; g.onpointerdown = mv; g.onpointermove = e => { if (e.pointerType === 'mouse' || e.buttons) mv(e); }; }
   if (p === 'whatif') { const g = $('wg'); g.onchange = () => { wi.g = Math.max(0, num(g.value)); wi.n = ''; page(p); }; const o = $('wm').querySelector('[aria-pressed=true]'); if (o) $('wm').scrollLeft = o.offsetLeft - $('wm').offsetLeft - 120; }
+}
+
+/* ---------- safe to spend, tightest days ---------- */
+const dOn = x => sd(x.d) + (x.to > x.d && days(x.d, x.to) < 60 ? ' to ' + sd(x.to) : '');
+const spentToday = () => sum(allRows().filter(r => r.d === T && r.t === 'Expense' && !r.p && !r.ev && M.acct[r.a]?.pool).map(r => r.g));
+const nextPay = () => cur.evs.find(e => e.d > T && e.k === 'inc' && /pay|salary/i.test(e.c)) || cur.evs.find(e => e.d > T && e.k === 'inc');
+function safeCard() {
+  const s = safe(st, T, cfg.floor, spentToday()), low = dips(st, cfg.floor)[0];
+  $('safe').innerHTML = `<button class="li" data-safe>${tile(['shield', s.left ? 'c' : 'a'])}<div class="g"><b>Safe to spend today</b><small>${low ? 'Planned bills already go under your floor on ' + sd(low.from) : `Every day, staying above ${P0(cfg.floor)}`}</small></div><div class="n ${s.left ? '' : 'low'}">${P0(s.left)}</div></button>`;
+}
+function safeInfo() {
+  const sp = spentToday(), s = safe(st, T, cfg.floor, sp), pay = nextPay(), low = dips(st, cfg.floor)[0], kv = (l, v, c = '') => `<div class="kv"><span>${l}</span><b class="${c}">${v}</b></div>`;
+  // only as far as the day before the next pay
+  const cut = pay && st.filter(x => x.d < pay.d).map(x => ({ ...x, to: x.to < pay.d ? x.to : plus(pay.d, -1) })), near = cut && safe(cut, T, cfg.floor, sp);
+  show(X_('Safe to spend') + `<div class="mid" style="padding-top:14px"><p>Today</p><div class="big">${P0(s.left)}</div></div><div class="card">${kv('A day, from today on', P0(Math.floor(s.day)))}${sp > 0 ? kv('Already spent today, not planned', P(sp)) : ''}${kv('Pool now', P(cur.pool))}${kv('Your floor', P0(cfg.floor))}${kv('Tightest point, ' + sd(tight.d), P(tight.bal), tight.bal < cfg.floor ? 'low' : '')}</div>`
+    + `<div class="say ${low ? 'w' : ''}">${low ? `With nothing extra spent, bills you’ve planned take the pool ${P(r2(cfg.floor - tight.bal))} under your floor by ${sd(tight.d)}. Anything unplanned you spend before then makes that gap bigger.` : `This is the most you could spend every day and still have ${P0(cfg.floor)} left. What limits it is ${sd(s.by.d)}, when the plan leaves ${P(s.by.bal)}.`}</div>`
+    + (near && near.left > s.left ? `<div class="say">Looking only as far as your next pay on ${sd(pay.d)}, it would be ${P0(near.left)} today. That ignores ${low ? 'the shortfall after it' : 'tighter days after it'}.</div>` : '') + '<div class="lab">Counts scheduled items only. Cash withdrawals in your schedule are already set aside.</div>');
+}
+function tightList() {
+  const l = dips(st, cfg.floor), rng = x => sd(x.from) + (x.to > x.from ? ' to ' + sd(x.to) : ''), back = x => { const e = cur.evs.find(e => e.d === plus(x.to, 1) && e.g > 0); return e ? `, until ${esc(nice(e.n))}` : ''; };
+  return l.length ? head(`Days under your ${P0(cfg.floor)} floor`) + card(l.map(x => li(tile(['cal', 'a']), rng(x), `Lowest on ${sd(x.on)}${back(x)}`, `<span class="low">${P(x.low)}</span>`)).join(''))
+    : head('Tightest day') + card(li(tile(['cal', 'c']), dOn(tight), `Never under your ${P0(cfg.floor)} floor`, P(tight.bal)));
+}
+
+/* ---------- bills by month ---------- */
+function bills() {
+  const m = bM, end = cur.evs.length ? cur.evs[cur.evs.length - 1].d.slice(0, 7) : cur.ym, first = M.first.slice(0, 7), past = m && m < cur.ym;
+  const l = m ? cur.evs.filter(e => e.d.slice(0, 7) === m) : near(), paid = m && m <= cur.ym ? allRows().filter(r => r.p && r.g && r.d <= T && r.d.slice(0, 7) === m) : [];
+  $('bmt').textContent = m ? mLong(m) : 'Coming weeks'; $('bnow').hidden = !m;
+  document.querySelector('[data-bm="-1"]').disabled = !!m && m <= first; document.querySelector('[data-bm="1"]').disabled = !!m && m >= end;
+  $('bthru').textContent = past ? 'Planned items logged in ' + LM[mi(m)] : !m ? 'Going out through ' + sd(END()) : (m === cur.ym ? 'Still going out in ' : 'Going out in ') + LM[mi(m)];
+  $('btot').innerHTML = past ? paid.length : cents(-sum(l.filter(e => e.g < 0).map(e => e.g)) || 0);
+  const ds = [...new Set([...paid.map(r => r.d), ...l.map(e => e.d)])].sort();
+  $('days').innerHTML = ds.map(d => `<button data-day="${d}" class="${l.some(e => e.d === d && e.g > 0) ? 'p' : ''}" aria-label="${sd(d)}"><small>${wd(d).slice(0, 3)}</small>${+d.slice(8)}<u></u></button>`).join('');
+  $('blist').innerHTML = ds.map(d => `<div class="day" id="d${d}">${wd(d)}<span>${sd(d)}</span></div><div class="card">${paid.filter(r => r.d === d).map(lrow).join('')}${l.filter(e => e.d === d).map(bill).join('')}</div>`).join('') || `<p class="empty">Nothing ${past ? 'planned was logged' : 'scheduled'}.</p>`;
+  if (wide()) calendar(l);
+}
+
+/* ---------- insurance and credit score ---------- */
+function addPolicy() {
+  const ac = busyFirst(names('Cash', 'Card')), row = (id, l, x) => `<div class="kv"><label for="p-${id}">${l}</label>${x}</div>`, inp = (id, l, a = '') => row(id, l, `<input id="p-${id}" autocomplete="off" placeholder="Optional" ${a}>`), sel = (id, l, o) => row(id, l, `<select id="p-${id}">${o.map(x => `<option value="${esc(x[0])}">${esc(x[1])}</option>`).join('')}</select>`), same = a => a.map(x => [x, x]);
+  const d = show(X_('Add a policy') + `<form id="pf"><div class="card ed" style="margin-top:14px">${inp('n', 'Policy name', 'placeholder="Required"').replace('placeholder="Optional" ', '')}${inp('ins', 'Insurer')}${sel('type', 'Type', same(POLICY_TYPES))}${inp('who', 'Insured')}${inp('no', 'Policy no.')}${row('cover', 'Coverage, ₱', '<input id="p-cover" inputmode="decimal" placeholder="0">')}${row('prem', 'Premium, ₱', '<input id="p-prem" inputmode="decimal" placeholder="0">')}${sel('f', 'Paid', [['Annual', 'Yearly'], ['Semi-annual', 'Every 6 months'], ['Quarterly', 'Quarterly'], ['Monthly', 'Monthly'], ['Single', 'Once']])}${sel('a', 'Paid from', [['', 'None'], ...ac.map(a => [a, an(a)])])}${row('start', 'Coverage start', `<input id="p-start" type="date" value="${T}">`)}${row('end', 'Renews or ends', '<input id="p-end" type="date">')}${inp('ben', 'Beneficiary')}${inp('note', 'Notes')}</div><div class="hint" id="ph"></div><button class="go o" id="psv">Add policy</button></form><div class="lab">Goes in your Policies tab. To have a premium in your forecast, add it as a bill too.</div>`);
+  const v = k => $('p-' + k).value.trim(), dup = () => cur.policies.some(p => p.n.trim().toLowerCase() === v('n').toLowerCase());
+  const ck = () => { const h = v('n') && dup() ? 'You already have a policy with this name' : v('end') && v('start') && v('end') <= v('start') ? 'The end date should be after the start' : ''; $('ph').textContent = h; $('ph').className = 'hint low'; $('psv').disabled = !!h || !v('n') || !v('start') || !(num(v('cover')) > 0) || !(num(v('prem')) >= 0) || v('prem') === ''; };
+  d.oninput = ck; ck();
+  $('pf').onsubmit = e => { e.preventDefault(); ck(); if ($('psv').disabled) return; const r = Object.fromEntries(['n', 'ins', 'type', 'who', 'no', 'f', 'a', 'start', 'end', 'ben', 'note'].map(k => [k, v(k)])); r.cover = num(v('cover')); r.prem = num(v('prem')); d.close(); const op = push({ kind: 'pol', r }); toast('Policy added', ['Undo', () => cancel(op)]); };
+}
+function addScore() {
+  const d = show(X_('Credit score') + `<form id="cf"><div class="mid" style="padding-top:18px"><p>${cur.score ? `Last was ${cfg.hide ? '•••' : cur.score.v}, ${sd(cur.score.d)}` : 'From your credit report'}</p><label><input id="cv" class="amtin" inputmode="numeric" maxlength="3" aria-label="Credit score" placeholder="000"></label></div><div class="card"><div class="kv"><label for="cd">Date of the score</label><input id="cd" type="date" max="${T}" value="${T}" style="width:170px"></div></div><div class="hint" id="ch"></div><button class="go o" id="csv">Save score</button></form>`);
+  const ck = () => { const v = $('cv').value, ok = /^\d{3}$/.test(v) && +v >= 300 && +v <= 900; $('ch').textContent = v.length > 2 && !ok ? 'Scores run from 300 to 900' : ''; $('csv').disabled = !ok || !$('cd').value || $('cd').value > T; }; d.oninput = ck; ck();
+  $('cf').onsubmit = e => {
+    e.preventDefault(); ck(); if ($('csv').disabled) return; const day = $('cd').value, now = new Date(), v = +$('cv').value; d.close();
+    const op = push({ kind: 'score', v, d: day, at0: toSerial(day) + (day === T ? Math.round((now.getHours() * 60 + now.getMinutes()) / 1.44) / 1000 : .5) }); toast('Score saved', ['Undo', () => cancel(op)]);
+  };
 }
 
 /* ---------- desktop layout ---------- */
@@ -298,11 +350,13 @@ function homeDesk() {
   $('dlook').innerHTML = look().map(x => `<button class="look" data-go="${x[0]}">${tile([x[1], x[2]])}<span><b>${esc(x[3])}</b><small>${esc(x[4])}</small></span></button>`).join('');
   $('drec').innerHTML = allRows().filter(r => r.d <= T).slice(0, 8).map(lrow).join('') || '<p class="empty">Nothing here yet.</p>';
 }
-function calendar() {
-  const l = near(), first = plus(T, -new Date(T + 'T00:00:00Z').getUTCDay()), n = Math.ceil((days(first, END()) + 1) / 7) * 7; let h = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => `<div class="dow">${d}</div>`).join('');
+function calendar(l) {
+  const from = bM ? bM + '-01' : T, to = bM ? bM + '-' + String(monthDays(bM)).padStart(2, '0') : END(), first = plus(from, -new Date(from + 'T00:00:00Z').getUTCDay()), n = Math.ceil((days(first, to) + 1) / 7) * 7;
+  const paid = first <= T ? allRows().filter(r => r.p && r.g && r.d >= first && r.d <= T) : [], out = d => bM ? d < from || d > to : d < T || d > to;
+  let h = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => `<div class="dow">${d}</div>`).join('');
   for (let i = 0; i < n; i++) {
-    const d = plus(first, i), x = l.filter(e => d === T ? e.d <= T : e.d === d && d > T), last = x[x.length - 1];
-    h += `<div class="cell ${d < T || d > END() ? 'out' : ''} ${d === T ? 'now' : ''}"><div class="cd"><span>${+d.slice(8) === 1 || !i ? MO[mi(d)] + ' ' : ''}${+d.slice(8)}</span>${last ? `<small class="${last.after < cfg.floor ? 'low' : ''}" title="Pool at the end of the day">${P0(last.after)}</small>` : ''}</div>${x.map(e => `<button class="ev ${e.g > 0 ? 'inc' : ''}" data-ev="${esc(e.id)}" title="${esc(nice(e.n))}, ${P(Math.abs(e.g))}${e.d < T ? ', was due ' + sd(e.d) : ''}"><span>${esc(nice(e.n))}</span><b>${e.g > 0 ? '+' : ''}${P0(Math.abs(e.g))}</b></button>`).join('')}</div>`;
+    const d = plus(first, i), off = bM && out(d), x = off ? [] : l.filter(e => !bM && d === T ? e.d <= T : e.d === d && (bM || d > T)), last = x[x.length - 1];
+    h += `<div class="cell ${out(d) ? 'out' : ''} ${d === T ? 'now' : ''}"><div class="cd"><span>${+d.slice(8) === 1 || !i ? MO[mi(d)] + ' ' : ''}${+d.slice(8)}</span>${last ? `<small class="${last.after < cfg.floor ? 'low' : ''}" title="Pool at the end of the day">${P0(last.after)}</small>` : ''}</div>${off ? '' : paid.filter(r => r.d === d).map(r => `<button class="ev paid" data-row="${esc(r.id)}" title="${esc(nice(r.p))}, logged"><span>${esc(nice(r.p))}</span><b>${P0(Math.abs(r.g))}</b></button>`).join('')}${x.map(e => `<button class="ev ${e.g > 0 ? 'inc' : ''}" data-ev="${esc(e.id)}" title="${esc(nice(e.n))}, ${P(Math.abs(e.g))}${e.d < T ? ', was due ' + sd(e.d) : ''}"><span>${esc(nice(e.n))}</span><b>${e.g > 0 ? '+' : ''}${P0(Math.abs(e.g))}</b></button>`).join('')}</div>`;
   }
   $('cal').innerHTML = h;
 }
@@ -350,30 +404,33 @@ function setType(t) {
   const a = add, cash = busyFirst(names('Cash')); a.t = t;
   if (t === 'Income' && !M.incCats.includes(a.c)) a.c = M.incCats[0] || '';
   if (t === 'Expense' && !M.expCats.includes(a.c)) a.c = M.expCats[0] || '';
-  if (!M.acct[a.a] || t !== 'Expense' && !(t === 'Transfer' ? /Cash|Fund/ : /Cash/).test(M.acct[a.a].cls)) a.a = cash[0] || '';
+  if (!M.acct[a.a] || t !== 'Adjustment' && !(t === 'Transfer' ? /Cash|Fund/ : t === 'Expense' ? /Cash|Card/ : /Cash/).test(M.acct[a.a].cls)) a.a = cash[0] || '';
   if (!M.acct[a.to]) a.to = cash.find(n => n !== a.a) || ''; form();
 }
 function form() {
   const a = add, g = num(a.s), b = M.acct[a.a];
-  $('types').innerHTML = ['Expense', 'Transfer', 'Income'].map(x => `<button type="button" data-t="${x}" aria-pressed="${x === a.t}">${x}</button>`).join('');
-  const [w, f] = (a.s || '0').split('.'); $('amt').textContent = '₱' + Number(w || 0).toLocaleString('en-US') + (f !== undefined ? '.' + f : ''); $('amt').className = a.s ? '' : 'z';
+  const adj = a.t === 'Adjustment', debt = /Card|Loan/.test(b?.cls || '');
+  $('types').innerHTML = ['Expense', 'Transfer', 'Income', 'Adjustment'].map(x => `<button type="button" data-t="${x}" aria-pressed="${x === a.t}">${x}</button>`).join('');
+  const [w, f] = (a.s || '0').split('.'); $('amt').textContent = (adj && a.neg && g ? '−' : '') + '₱' + Number(w || 0).toLocaleString('en-US') + (f !== undefined ? '.' + f : ''); $('amt').className = a.s ? '' : 'z';
   const p = (k, t, s, n) => `<button type="button" data-pick="${k}">${t}<span><small>${s}</small>${esc(n)}</span></button>`, m = a.t === 'Income' ? im(a.c) : cm(a.c);
-  $('picks').innerHTML = a.t === 'Transfer' ? p('a', at(a.a), 'From', an(a.a)) + p('to', at(a.to), 'To', an(a.to)) : p('c', tile(m), 'Category', m[2]) + p('a', at(a.a), a.t === 'Income' ? 'Paid into' : 'Paid from', an(a.a));
-  $('quick').innerHTML = M.quick.map((x, i) => `<button type="button" data-q="${i}" aria-pressed="${$('desc').value === x.s && a.t === 'Expense'}">${esc(x.s)}</button>`).join('');
+  $('picks').innerHTML = adj ? p('a', at(a.a), 'Account', an(a.a)) + `<button type="button" data-sign>${tile([a.neg ? 'del' : 'plus', a.neg ? 'a' : 'c'])}<span><small>Tap to switch</small>${a.neg ? (debt ? 'Raises the debt' : 'Lowers the balance') : debt ? 'Lowers the debt' : 'Raises the balance'}</span></button>`.replace('Tap', TAP) : a.t === 'Transfer' ? p('a', at(a.a), 'From', an(a.a)) + p('to', at(a.to), 'To', an(a.to)) : p('c', tile(m), 'Category', m[2]) + p('a', at(a.a), a.t === 'Income' ? 'Paid into' : 'Paid from', an(a.a));
+  $('quick').innerHTML = adj ? '' : M.quick.map((x, i) => `<button type="button" data-q="${i}" aria-pressed="${$('desc').value === x.s && a.t === 'Expense'}">${esc(x.s)}</button>`).join('');
   const same = a.t === 'Transfer' && a.a === a.to, d = $('date').value; let h = '', bad = 0;
   if (!d || d > T) { h = 'Pick today or an earlier date'; bad = 2; }
   else if (same) { h = 'Pick two different accounts'; bad = 2; }
   else if ([a.a, a.t === 'Transfer' && a.to].some(n => n && M.acct[n].open && d <= M.acct[n].open)) { h = 'The workbook ignores entries before this account’s opening date'; bad = 1; }
+  else if (adj) { const x = B(a.a), y = r2(x + (a.neg ? -g : g)), k = debt ? -1 : 1; h = g ? `${an(a.a)}${debt ? ' owed' : ''}: ${P(k * x || 0)} becomes ${P(k * y || 0)}` : `${an(a.a)}${debt ? ' owed' : ''} is ${P(k * x || 0)}`; }
   else if (a.t === 'Expense' && b?.cls === 'Card') { const u = billDue(M, a.a, d); h = u ? 'Goes on the bill due ' + sd(u) + '. Use the posting date.' : ''; }
   else if (a.t !== 'Income' && g > B(a.a)) { h = an(a.a) + ' has only ' + P(B(a.a)); bad = 1; }
   else if (a.t !== 'Income') h = an(a.a) + ' has ' + P(B(a.a));
+  if (!touch && wide() && $('add').open && !document.activeElement?.matches('input,button')) $('amt').focus(); // a redraw drops focus, and Enter should still save
   if (!h && !touch && wide() && !g) h = 'Type the amount, then press Enter to save';
   $('hint').textContent = h; $('hint').className = 'hint' + (bad ? ' low' : ''); $('save').disabled = g <= 0 || bad === 2; $('save').textContent = g > 0 ? 'Save ' + a.t.toLowerCase() : 'Enter an amount';
 }
-function openAdd(o) { if (!M) return; $('date').value = T; $('date').max = T; $('desc').value = o.d || ''; add = { ...add, s: o.s || '', c: o.c || add.c, a: o.a || add.a, to: o.to || add.to }; setType(o.t || 'Expense'); $('add').showModal(); if (!touch && wide()) $('amt').focus(); $('add').scrollTop = 0; $('quick').scrollLeft = 0; }
+function openAdd(o) { if (!M) return; $('date').value = T; $('date').max = T; $('desc').value = o.d || ''; add = { ...add, neg: false, s: o.s || '', c: o.c || add.c, a: o.a || add.a, to: o.to || add.to }; setType(o.t || 'Expense'); $('add').showModal(); if (!touch && wide()) $('amt').focus(); $('add').scrollTop = 0; $('quick').scrollLeft = 0; }
 function press(k) { let s = add.s; if (k === 'del') s = s.slice(0, -1); else if (k === '.') s = s.includes('.') ? s : (s || '0') + '.'; else if (!/\.\d\d$/.test(s) && s.replace('.', '').length < 9) s = s === '0' ? k : s + k; add.s = s; form(); }
 function picker(k) {
-  const a = add, cat = k === 'c', l = cat ? (a.t === 'Income' ? M.incCats : M.expCats) : busyFirst(k === 'to' ? names('Card', 'Cash', 'Fund', 'Loan', 'Asset') : a.t === 'Expense' ? names('Cash', 'Card') : a.t === 'Income' ? names('Cash') : names('Cash', 'Fund')), d = $('pick'), f = a.t === 'Income' ? im : cm;
+  const a = add, cat = k === 'c', l = cat ? (a.t === 'Income' ? M.incCats : M.expCats) : busyFirst(a.t === 'Adjustment' ? M.accounts.map(x => x.n) : k === 'to' ? names('Card', 'Cash', 'Fund', 'Loan', 'Asset') : a.t === 'Expense' ? names('Cash', 'Card') : a.t === 'Income' ? names('Cash') : names('Cash', 'Fund')), d = $('pick'), f = a.t === 'Income' ? im : cm;
   d.innerHTML = X_(cat ? 'Category' : 'Account') + (cat ? `<div class="grid">${l.map(c => `<button data-v="${esc(c)}" aria-pressed="${c === a.c}">${tile(f(c))}${esc(f(c)[2])}</button>`).join('')}</div>` : `<div class="card" style="margin-top:14px">${l.map(n => `<button class="li" data-v="${esc(n)}">${at(n)}<div class="g"><b>${esc(an(n))}</b></div><div class="n">${P(B(n))}</div></button>`).join('')}</div>`) + '<div class="end"></div>';
   d.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { add[k] = b.dataset.v; d.close(); form(); }); d.showModal(); d.scrollTop = 0;
 }
@@ -482,7 +539,7 @@ function pickRef(on, o, done) {
   };
   $('rq').oninput = list; list(); d.showModal(); d.scrollTop = 0; $('rq').blur();
 }
-const opName = o => o.kind === 'log' ? o.rows.map(r => `${r.t}, ${nice(r.s || r.c || r.to)}, ${P(r.g)}`).join(' and ') : o.kind === 'edit' ? `Change to ${nice(o.was.s || o.was.c || o.was.t)}, ${sd(o.was.d)}: ${differs(o.was, o.to).map(k => LABEL[k].toLowerCase()).join(', ')}` : o.kind === 'bill' ? `Bill, ${o.r.n}, ${P(o.r.g)}` : `${cm(o.c)[2]} budget, ${P(o.g)}`;
+const opName = o => o.kind === 'log' ? o.rows.map(r => `${r.t}, ${nice(r.s || r.c || r.to)}, ${P(r.g)}`).join(' and ') : o.kind === 'edit' ? `Change to ${nice(o.was.s || o.was.c || o.was.t)}, ${sd(o.was.d)}: ${differs(o.was, o.to).map(k => LABEL[k].toLowerCase()).join(', ')}` : o.kind === 'pol' ? `Policy, ${o.r.n}` : o.kind === 'score' ? `Credit score, ${o.v}` : o.kind === 'bill' ? `Bill, ${o.r.n}, ${P(o.r.g)}` : `${cm(o.c)[2]} budget, ${P(o.g)}`;
 function review() {
   const l = q.filter(o => o.state !== 'sent');
   const d = show(X_('Not in the workbook') + (l.length ? l.map(o => `<div class="card goal" style="margin-top:12px"><b>${esc(opName(o))}</b><p>${o.state === 'stuck' ? esc(o.msg || '') : cfg.write ? 'Goes in at the next sync' : 'Held on this ' + DEV}</p><div class="row" style="margin-top:8px;justify-content:flex-start">${o.state === 'stuck' ? `<button class="mini" data-retry="${o.id}">${o.kind === 'edit' ? 'Try again' : 'Send as new'}</button>` : ''}<button class="mini" data-drop="${o.id}">Remove</button></div></div>`).join('') : '<p class="empty">Everything is in the workbook.</p>'));
@@ -545,15 +602,17 @@ document.addEventListener('click', e => {
   else if (d.fund) { const c = busyFirst(names('Cash')).filter(n => n !== d.fund); openAdd({ t: 'Transfer', to: d.fund, a: c[0] }); }
   else if (d.set === 'write') { if (cfg.write) { cfg.write = false; saveCfg(); draw(); h(); toast('The app won’t change your workbook'); if (pass?.write) { revoke(pass.token); pass = null; store.del('pass'); status(); } } else turnOnWrite(); }
   else if (d.set === 'lock') setLock().then(() => { saveCfg(); h(); }); else if (d.set) { cfg[d.set] = !cfg[d.set]; saveCfg(); draw(); if (!M) h(); } else if (d.fl) { cfg.floor = Math.max(0, cfg.floor + +d.fl); saveCfg(); draw(); }
+  else if (d.bm) { const m = +d.bm; bM = !m ? '' : bM ? addMonths(bM, m) : m > 0 ? addMonths(cur.ym, 1) : cur.ym; bills(); }
+  else if ('safe' in d) safeInfo(); else if ('pol' in d) addPolicy(); else if ('score' in d) addScore(); else if ('sign' in d) { add.neg = !add.neg; form(); }
   else if ('back' in d) go(from); else if ('bill' in d) addBill(); else if ('stuck' in d) review(); else if ('ver' in d) versions(); else if ('reset' in d) confirmReset(); else if ('copy' in d) copy(cfg.client + ' https://docs.google.com/spreadsheets/d/' + cfg.book, 'Setup copied. Paste it into the client ID box.'); else if ('redir' in d) signInRedirect(cfg.client, cfg.write); else if ('sync' in d) tapSync();
 });
 const tapSync = () => { if (cfg.demo) return toast('Sample data. Set up your workbook in Settings.'); if (!navigator.onLine) return toast('You’re offline. Entries stay on this ' + DEV + ' until you’re back.'); if (!signedIn() || cfg.write && !pass.write) connect(); else sync(); };
 $('sync').onclick = tapSync;
 $('acts').innerHTML = [['basket', 'Expense', 'Expense'], ['swap', 'Transfer', 'Transfer'], ['down', 'Income', 'Income'], ['cal', 'Pay a bill', '']].map(x => `<button ${x[2] ? `data-new="${x[2]}"` : 'data-go="bills"'}><span>${ic(x[0])}</span>${x[1]}</button>`).join('');
-$('plus').innerHTML = ic('plus') + '<span>Add an entry</span><kbd>N</kbd>'; place(); $('bk').innerHTML = ic('back'); document.querySelector('#add .x').innerHTML = ic('x'); $('plus').onclick = () => openAdd({});
+$('plus').innerHTML = ic('plus') + '<span>Add an entry</span><kbd>N</kbd>'; place(); $('bk').innerHTML = ic('back'); document.querySelectorAll('.mnav .x').forEach(b => b.innerHTML = ic('back')); document.querySelector('#add .x').innerHTML = ic('x'); $('plus').onclick = () => openAdd({});
 $('keys').innerHTML = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'].map(k => `<button type="button" data-k="${k}" ${k === 'del' ? 'aria-label="Delete"' : ''}>${k === 'del' ? ic('del') : k}</button>`).join('');
-$('add').addEventListener('keydown', e => { if (e.target.matches('input')) return; if (e.key === 'Enter' && e.target === $('amt')) { e.preventDefault(); $('form').requestSubmit(); return; } const k = e.key === 'Backspace' ? 'del' : e.key; if (/^(\d|\.|del)$/.test(k)) { e.preventDefault(); press(k); } });
-$('form').onsubmit = e => { e.preventDefault(); form(); if ($('save').disabled) return; const a = add, g = num(a.s), x = a.t === 'Transfer'; $('add').close(); log([{ d: $('date').value, t: a.t, c: x ? '' : a.c, s: $('desc').value.trim(), a: a.a, to: x ? a.to : '', g, p: '' }], P(g) + ' saved'); };
+$('add').addEventListener('keydown', e => { if (e.target.matches('input')) return; if (e.key === 'Enter' && e.target === $('amt')) { e.preventDefault(); $('form').requestSubmit(); return; } const k = e.key === 'Backspace' ? 'del' : e.key; if (k === '-' && add.t === 'Adjustment') { add.neg = !add.neg; form(); return; } if (/^(\d|\.|del)$/.test(k)) { e.preventDefault(); press(k); } });
+$('form').onsubmit = e => { e.preventDefault(); form(); if ($('save').disabled) return; const a = add, adj = a.t === 'Adjustment', g = num(a.s) * (adj && a.neg ? -1 : 1), x = a.t === 'Transfer'; $('add').close(); log([{ d: $('date').value, t: a.t, c: x || adj ? '' : a.c, s: $('desc').value.trim(), a: a.a, to: x ? a.to : '', g, p: '' }], P(g) + ' saved'); };
 $('date').onchange = form; $('desc').oninput = form;
 // Closes on a click outside. The press must start there too, so dragging over text and letting go outside doesn't lose an entry.
 const outside = (d, e) => { const b = d.getBoundingClientRect(); return e.target === d && (e.clientY < b.top || wide() && (e.clientY > b.bottom || e.clientX < b.left || e.clientX > b.right)); };
@@ -571,22 +630,24 @@ addEventListener('online', () => sync(true)); addEventListener('offline', status
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { away = Date.now(); return; }
   if (away && Date.now() - away > 120000) lock();
-  catchUp(60000);
+  stayIn(true).then(gone => gone || catchUp(30000));
 });
 const catchUp = old => { if (local() !== T) { T = local(); if (raw) M = build(cfg.demo ? raw = sample(T) : raw, T); draw(); } status(); if (Date.now() - rawAt > old || waiting().length) sync(true); };
-// A computer tab can stay in front all day, so it also refreshes on a timer when nothing is being typed.
-setInterval(() => { if (wide() && !document.hidden && !document.querySelector('dialog[open]') && !document.activeElement?.matches('input,select,textarea')) catchUp(300000); }, 60000);
+// Refreshes on a timer too while the app stays open, when nothing is being typed.
+setInterval(() => { if (!document.hidden && !document.querySelector('dialog[open]') && !document.activeElement?.matches('input,select,textarea')) catchUp(180000); }, 60000);
 
 /* ---------- new versions ---------- */
 // The service worker fetches a new version in the background. The page then reloads itself,
 // but only when nothing is open, being typed or being sent.
 let fresh = false, touched = Date.now(), checked = 0;
 const quiet = () => !busy && !q.some(o => o.busy) && !document.querySelector('dialog[open]') && $('setup').hidden && $('toast').hidden && !$('q').value && !document.activeElement?.matches('input,select,textarea');
+// What was on screen, so a reload lands in the same place
+const leave = update => sessionStorage.setItem('finance.back', JSON.stringify({ update, hash: location.hash, top: $('main').scrollTop, open: $('lock').hidden, at: Date.now(), s: { filt, acctF, catF, monF, shown, bM, cfM, fR, fS } }));
 async function renew(now) {
   if (!fresh || !quiet() || !now && Date.now() - touched < 15000 || Date.now() - (+sessionStorage.getItem('finance.renewed') || 0) < 60000) return;
   if (!cfg.demo) try { await store.set('queue', q); } catch { return; }
   if (!quiet()) return;
-  sessionStorage.setItem('finance.renewed', Date.now()); sessionStorage.setItem('finance.back', JSON.stringify({ top: $('main').scrollTop, open: $('lock').hidden, at: Date.now() }));
+  sessionStorage.setItem('finance.renewed', Date.now()); leave(true);
   location.reload();
 }
 async function watch() {
@@ -600,6 +661,33 @@ async function watch() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { renew(true); look(); } });
   addEventListener('online', look);
 }
+
+/* ---------- automatic sign-in ---------- */
+// Google's pass lasts an hour and a page without a server can't extend it. Going to Google and straight back
+// (prompt=none) gets a new one with no taps. `tries` goes up before leaving and back to 0 on return, so if Google
+// ever shows a page of its own instead of returning, this stops after two goes. A clean "no" waits six hours.
+function auto() { try { return JSON.parse(localStorage.getItem('finance.auto')) || {}; } catch { return {}; } }
+function setAuto(o) { localStorage.setItem('finance.auto', JSON.stringify(o)); }
+function canAuto() { const a = auto(); return !cfg.demo && !!cfg.client && !!cfg.book && !!rawAt && (a.tries || 0) < 2 && !(a.until > Date.now()); }
+let leaving = false;
+async function stayIn(now) {
+  if (leaving || !canAuto() || !navigator.onLine || document.hidden || pass && pass.until - Date.now() > 300000 && (!cfg.write || pass.write)) return false;
+  if (!quiet() || !now && Date.now() - touched < 15000) return false;
+  leaving = true;
+  try {
+    // a dead connection would leave the app on a browser error page
+    await fetch('https://accounts.google.com/gsi/client', { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(5000) });
+    await store.set('queue', q);
+    if (!quiet()) { leaving = false; return false; }
+  } catch { leaving = false; return false; }
+  const a = auto(); setAuto({ ...a, tries: (a.tries || 0) + 1 }); leave(false);
+  signInRedirect(cfg.client, cfg.write, true, cfg.hint || '');
+  setTimeout(() => leaving = false, 20000);
+  return true;
+}
+setInterval(() => stayIn(), 20000);
+document.addEventListener('change', e => { if (e.target.id === 'hint-in') { cfg.hint = e.target.value.trim(); saveCfg(); setAuto({}); toast(cfg.hint ? 'Saved. It will sign in by itself.' : 'Removed'); } });
+
 for (const t of ['pointerdown', 'keydown', 'scroll']) addEventListener(t, () => touched = Date.now(), { capture: true, passive: true });
 
 /* ---------- start ---------- */
@@ -610,16 +698,20 @@ async function start() {
     if (s?.raw) { raw = s.raw; rawAt = s.at; M = build(raw, T); }
     pass = pass || await store.get('pass').catch(() => null) || null;
   }
-  fS = Math.min(2, fR - 1); draw(); status(); setup(); view();
-  if (!cfg.demo) { loadGoogle().catch(() => {}); sync(true); }
+  if (!back.s) fS = Math.min(2, fR - 1); draw(); status(); setup(); view();
+  if (!cfg.demo) { loadGoogle().catch(() => {}); if (!await stayIn(true)) sync(true); }
 }
 try { cfg = { ...cfg, ...JSON.parse(localStorage.getItem('finance.cfg')) }; } catch { /* first run */ }
-try { const p = returned(); if (p) { pass = p; await store.set('pass', p); } } catch (e) { problem = e.message; }
+try { const p = returned(); if (p) { pass = p; setAuto({}); await store.set('pass', p); } }
+catch (e) { if (e.code === 'silent') setAuto({ why: e.message, until: Date.now() + 216e5 }); else problem = e.message; }
 let back = {}; try { back = JSON.parse(sessionStorage.getItem('finance.back')) || {}; } catch { /* normal start */ } sessionStorage.removeItem('finance.back');
-const renewed = Date.now() - back.at < 20000;
+const renewed = Date.now() - back.at < 30000;
+if (renewed && back.s) ({ filt, acctF, catF, monF, shown, bM, cfM, fR, fS } = back.s); else back = {};
+if (back.hash && !location.hash) history.replaceState(null, '', back.hash);
 if (!(renewed && back.open)) lock(); // an update alone doesn't ask for Face ID again
 await start();
-if (renewed) { $('main').scrollTop = back.top; toast('Updated to version ' + VERSION, ['What’s new', versions]); }
+if (renewed) $('main').scrollTop = back.top;
+if (renewed && back.update) { toast('Updated to version ' + VERSION, ['What’s new', versions]); }
 if (problem && M) toast(problem);
 watch();
 navigator.storage?.persist?.().catch(() => {});

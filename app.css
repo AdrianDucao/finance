@@ -108,7 +108,7 @@ dialog::backdrop{background:#0009}
 .say button{display:block;font-weight:600;min-height:44px;margin-bottom:-8px;text-align:left}
 #add{height:min(94%,780px)}
 #add form{min-height:100%;display:flex;flex-direction:column}
-#add .hd .seg{flex:1;max-width:290px}
+#add .hd .seg{flex:1;grid-auto-columns:auto}#types button{font-size:14px;padding:0 4px}@media(max-width:389px){#types button{font-size:13px;letter-spacing:-.03em;padding:0 2px}}
 #amt{flex:1;min-height:84px;display:grid;place-content:center;text-align:center;font-size:clamp(48px,17vw,68px);font-weight:600;letter-spacing:-.06em;line-height:1;white-space:nowrap}
 #amt.z{color:light-dark(#a6a6ae,#5d5d66)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 16px 0}
@@ -197,3 +197,6 @@ a.x{color:inherit}
 #rl [aria-pressed=true] b{color:var(--hott);font-weight:600}#rl .li{min-height:56px}#rl .li+.li::before{left:16px}
 .ver{padding:16px 18px;margin-top:12px}.ver div{display:flex;justify-content:space-between;align-items:baseline}.ver b{font-weight:600}.ver span{font-size:14px;color:var(--mut)}.ver ul{margin:8px 0 0;padding-left:18px;font-size:15px}.ver li+li{margin-top:6px}
 .desk,#plus span,#plus kbd{display:none}#amt{outline:0}
+#safe{margin-top:18px}#safe .n{font-size:22px;letter-spacing:-.04em}
+.mnav{display:flex;align-items:center;gap:8px;padding:12px 16px 0}.mnav b{flex:1;text-align:center;font-weight:600;font-size:17px}.mnav .x:last-of-type svg{transform:none}.mnav [data-bm="1"] svg{transform:scaleX(-1)}.mnav .x:disabled{opacity:.35;cursor:default}
+.kv span small{display:block;font-size:14px}.sec button+button{margin-left:12px}

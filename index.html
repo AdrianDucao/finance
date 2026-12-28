@@ -24,6 +24,7 @@
  <div class="panel"><div class="hero"><p id="when">Spending pool</p><div id="pool"></div><p id="low"></p></div>
  <svg id="chart" role="img" aria-label="Planned spending pool balance over the next weeks"></svg>
  <div class="cap"><span>Today</span><span>Scheduled items only</span><span id="cend"></span></div></div>
+ <div class="card" id="safe"></div>
  <div class="acts" id="acts"></div>
  <div class="sec"><h2>Next up</h2><button data-go="bills">See all</button></div><div class="reel" id="next"></div>
  <div class="desk"><div class="sec"><h2>Latest entries</h2><button data-go="ledger">Open ledger</button></div><div class="card" id="drec"></div></div>
@@ -35,6 +36,7 @@
  <p class="foot" id="asof"></p>
 </section>
 <section id="s-bills" hidden><div class="bar"><h1>Bills</h1><button class="pill" data-bill>Add a bill</button></div>
+ <div class="mnav"><button class="x" data-bm="-1" aria-label="Earlier"></button><b id="bmt" aria-live="polite"></b><button class="x" data-bm="1" aria-label="Later"></button><button class="mini" data-bm="0" id="bnow">Now</button></div>
  <div class="hero" style="padding-top:8px"><p id="bthru"></p><div class="big" id="btot"></div></div>
  <div class="reel days" id="days" style="margin-top:16px"></div><div class="bcols"><div class="desk" id="cal"></div><div id="blist"></div></div></section>
 <section id="s-ledger" hidden><div class="bar"><h1>Ledger</h1></div>
