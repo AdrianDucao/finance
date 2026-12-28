@@ -2,7 +2,11 @@
 
 Newest first. Times are Manila. The code in brackets is the commit that holds each version. This file is made from `versions.js`.
 
-## 1.13 (2026-12-28)
+## 1.14 (2026-12-28)
+- Always-on sync, in Settings: set it up once and the app syncs without signing in to Google again. It works on every device you give the link to.
+- Forecast: see 2, 3, 4 or 5 years ahead. Past the end of your workbook's plan, the app repeats your schedule at today's amounts.
+
+## 1.13 (2026-12-28) [`2297285`](https://github.com/AdrianDucao/finance/tree/2297285)
 - Insurance policies and Safe to spend today have an arrow, so it's clear they open. Rows stand out more under the mouse on a computer.
 
 ## 1.12 (2026-12-28) [`6015f06`](https://github.com/AdrianDucao/finance/tree/6015f06)

@@ -39,6 +39,10 @@ The name and icon on the Home Screen are fixed when you add the app. To change t
 
 Nothing changes in Google's settings. The computer starts read-only: turn on **Settings > Save entries to the workbook** there too if you want to log from it. Entries that haven't been sent stay on the device you typed them on. Only set it up on a computer you trust, because it keeps a copy of your numbers.
 
+## Always-on sync
+
+Google's sign-in lasts an hour, and some browsers won't renew it without a tap. To stop signing in for good, open **Settings > Always-on sync** on a computer and follow the steps there. Then choose **Copy link for another device** and paste it in the same place on the phone. The link opens the workbook to whoever has it, so keep it to yourself. To cancel it, archive the deployment in Apps Script.
+
 ## If something goes wrong
 
 - **The Google window doesn't come back:** tap **Use a full-page sign-in instead**.

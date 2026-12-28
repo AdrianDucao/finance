@@ -1,6 +1,7 @@
 // Turns raw workbook ranges into what the screens need. No network, no DOM.
 export const RANGES = {
   asof: 'AsOf',
+  end: 'ForecastEnd',
   settings: 'Settings!A4:Y95',
   accounts: 'Accounts!A6:E95',
   debts: 'Debts!A11:F26',
@@ -148,6 +149,9 @@ export function build(raw, today) {
     const s = M.sched[Math.floor((num(r[12]) - 1) / OCCURRENCES)] || { row: 0, n: str(r[3]), t: str(r[4]), c: str(r[5]), a: '', to: str(r[10]), g: Math.abs(g), win: 30 };
     M.events.push({ id: str(r[3]) + '|' + d + '|' + s.row, d, n: str(r[3]), g, type: str(r[4]), w: s.win, late: s.f === 'Once' ? 30 : 0, ...kind(s) });
   }
+  // The workbook's Calendar stops at ForecastEnd. Longer forecasts repeat the schedule from there.
+  M.calEnd = toIso(raw.end?.[0]?.[0]) || plus(addMonths(today.slice(0, 7), 24) + '-01', -1);
+  M.later = later(M.sched, M.calEnd, plus(addMonths(today.slice(0, 7), LONGEST) + '-01', -1)).map(({ s, d }) => ({ id: s.n + '|' + d + '|' + s.row, d, n: s.n, g: r2(s.t === 'Income' ? s.g : -s.g), type: s.t, w: s.win, late: 0, ...kind(s) }));
   M.cards = M.sched.filter(s => s.stmt && s.to && s.first).map(s => ({ n: s.to, stmt: s.stmt, due: +s.first.slice(8), est: s.g }));
   M.hist = (raw.hist || []).map(r => ({ m: toIso(r[0]).slice(0, 7), nw: r[17] })).filter(r => r.m && typeof r.nw === 'number');
   M.goals = (raw.funds || []).filter(r => r[0] && num(r[3]) && M.acct[r[2]] && num(r[3]) !== M.yearTarget).map(r => ({ n: str(r[0]), a: str(r[2]), g: num(r[3]), d: toIso(r[4]) }));
@@ -170,6 +174,25 @@ export function build(raw, today) {
   Object.assign(M, everyday(M));
   M.monthly = r2(total(() => true) / span);
   return M;
+}
+
+// Scheduled items dated after `from`, through `to`, by the same date rules as the workbook's Register.
+// A card's automatic bill counts only its estimate, since nothing has been charged that far ahead.
+export const LONGEST = 60; // months
+export function later(sched, from, to) {
+  const o = [], step = { Weekly: 7, 'Every 2 weeks': 14 }, months = { Monthly: 1, Quarterly: 3, Yearly: 12 };
+  for (const s of sched) {
+    if (!s.n || !s.first || !s.g) continue;
+    const at = i => {
+      if (step[s.f]) return plus(s.first, i * step[s.f]);
+      const m = addMonths(s.first.slice(0, 7), i * months[s.f]);
+      return m + '-' + String(Math.min(+s.first.slice(8), monthDays(m))).padStart(2, '0');
+    };
+    const stop = s.last && s.last < to ? s.last : to;
+    if (s.f === 'Once') { if (s.first > from && s.first <= stop) o.push({ s, d: s.first }); continue; }
+    if (step[s.f] || months[s.f]) for (let i = 0, d; (d = at(i)) <= stop; i++) if (d > from) o.push({ s, d });
+  }
+  return o;
 }
 
 // Everyday spending the schedule doesn't already hold, for the "with everyday" view.
@@ -244,8 +267,10 @@ export function calc(M, queue) {
   const pool = r2(M.accounts.reduce((s, a) => s + (a.pool ? b[a.n] : 0), 0));
   let p = pool;
   const evs = M.events.concat(extra).filter(e => !done.has(e.id)).sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : (y.g > 0) - (x.g > 0)).map(e => ({ ...e, after: p = r2(p + e.g) }));
+  // The same list carried on past the workbook's Calendar, for the longer forecasts
+  const all = evs.concat([...M.later].sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : (y.g > 0) - (x.g > 0)).map(e => ({ ...e, after: p = r2(p + e.g) })));
   return {
-    policies, score,
+    all, policies, score,
     b, rows, over, budget, budgetNext, evs, pool, ym,
     nw: r2(M.accounts.reduce((s, a) => s + (a.cls === 'Ext' ? 0 : b[a.n]), 0)),
     inc: m => r2((M.inc[m] || 0) + (inc[m] || 0)),
@@ -261,7 +286,7 @@ export const POLICY_TYPES = ['Term life', 'Whole life', 'VUL / investment-linked
 // Every screen that names a lowest point uses this list, so they can't disagree.
 export function stretches(M, cur, n = 16) {
   const end = plus(addMonths(M.today.slice(0, 7), n) + '-01', -1), o = [{ d: M.today, bal: cur.pool }];
-  for (const e of cur.evs) {
+  for (const e of cur.all || cur.evs) {
     if (e.d > end) break;
     const d = e.d < M.today ? M.today : e.d, l = o[o.length - 1];
     if (l.d === d) l.bal = e.after; else o.push({ d, bal: e.after });
@@ -303,13 +328,13 @@ export function realistic(M, st) {
   return o;
 }
 
-// Month-end projection, 16 months, from the same day-by-day list as the workbook's Calendar
+// Month-end projection, 16 months unless asked for more, from the same day-by-day list as the workbook's Calendar
 export function forecast(M, cur, n = 16) {
   const ym = M.today.slice(0, 7), out = [], ends = {};
   for (const x of realistic(M, stretches(M, cur, n))) { const m = x.d.slice(0, 7), e = ends[m]; ends[m] = { gone: x.gone, bal: x.bal, low: e && e.low <= x.bal ? e.low : x.bal, lowD: e && e.low <= x.bal ? e.lowD : x.d }; }
   let p = cur.pool, gone = 0;
   for (let i = 0; i < n; i++) {
-    const m = addMonths(ym, i), l = cur.evs.filter(e => i ? e.d.slice(0, 7) === m : e.d.slice(0, 7) <= m), o = { m, open: p, low: p, lowD: i ? m + '-01' : M.today, inc: 0, bills: 0, saves: 0 };
+    const m = addMonths(ym, i), l = cur.all.filter(e => i ? e.d.slice(0, 7) === m : e.d.slice(0, 7) <= m), o = { m, open: p, low: p, lowD: i ? m + '-01' : M.today, inc: 0, bills: 0, saves: 0 };
     for (const e of l) {
       p = r2(p + e.g); if (p < o.low) { o.low = p; o.lowD = e.d < M.today ? M.today : e.d; }
       if (e.g > 0) o.inc += e.g; else if (e.type === 'Expense') o.bills -= e.g; else o.saves -= e.g;

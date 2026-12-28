@@ -1,5 +1,6 @@
 import { build, calc, forecast, realistic, stretches, tightest, dips, safe, POLICY_TYPES, toSerial, planRows, billDue, fits, edited, differs, needs, TYPES, r2, plus, days, addMonths, monthDays } from './model.js';
 import { client, signIn, signInRedirect, loadGoogle, googleReady, returned, revoke, appUrl, ApiError } from './sheets.js';
+import { newKey, parseLink, linkText, script } from './link.js';
 import * as store from './store.js';
 import { ic } from './icons.js';
 import { sample } from './sample.js';
@@ -29,7 +30,7 @@ let cfg = { client: '', book: '', demo: false, write: false, hide: false, lock: 
 let raw = null, rawAt = 0, M = null, q = [], pass = null, busy = false, problem = '', cur, line, filt = 'All', acctF = '', shown = 120, catF = '', monF = '', tt, pk = null, aseg = 'Cash';
 let add = { t: 'Expense', s: '', c: '', a: '', to: '' }, cfM = 11, fR = 6, fS = 2, fE = 0, wi = { n: '', g: 0, m: 0, k: 1 }, shock = [1, 0, 0], from = 'more';
 const saveCfg = () => localStorage.setItem('finance.cfg', JSON.stringify(cfg)), saveQ = () => cfg.demo ? Promise.resolve() : store.set('queue', q);
-const signedIn = () => pass && pass.until > Date.now();
+const signedIn = () => !!cfg.link || pass && pass.until > Date.now(), canWrite = () => !!cfg.link || !!pass?.write;
 // Same screens everywhere. From 1000px wide the page gets a sidebar and roomier layouts (desk.css and the desktop part below).
 const big = matchMedia('(min-width:1000px)'), wide = () => big.matches, touch = matchMedia('(pointer:coarse)').matches;
 const DEV = touch ? 'phone' : 'computer', TAP = touch ? 'Tap' : 'Click', BIO = touch ? 'Face ID' : 'Touch ID or Windows Hello';
@@ -53,15 +54,15 @@ const B = n => cur.b[n] || 0;
 /* ---------- sync ---------- */
 const waiting = () => q.filter(o => o.state === 'wait'), stuck = () => q.filter(o => o.state === 'stuck');
 async function sync(quiet) {
-  if (cfg.demo || busy || !cfg.book || !cfg.client) return;
+  if (cfg.demo || busy || !cfg.book || !cfg.client && !cfg.link) return;
   if (!signedIn()) { status(); return; }
   const work = async lock => {
     if (!lock) return;
     busy = true; status();
-    const api = client(cfg.book, pass.token);
+    const api = client(cfg.book, pass?.token, cfg.link);
     try {
       if (!M) await fetchAll(api);
-      if (cfg.write && pass.write) for (const op of [...q]) {
+      if (cfg.write && canWrite()) for (const op of [...q]) {
         if (!q.includes(op) || op.state !== 'wait' || Date.now() - op.at < HOLD) continue;
         op.busy = true;
         try { await api.send(op, M, saveQ); op.state = 'sent'; }
@@ -103,6 +104,7 @@ function status() {
 }
 // Always called from a tap, so iOS allows the Google window
 function connect(write = cfg.write) {
+  if (cfg.link) { sync(); return Promise.resolve(true); }
   if (!googleReady()) { loadGoogle().then(() => toast('Ready. ' + TAP + ' once more to sign in.'), e => toast(e.message)); return Promise.resolve(false); }
   return signIn(cfg.client, write).then(async p => { pass = p; problem = ''; setAuto({ tries: Math.min(1, auto().tries || 0) }); await store.set('pass', p); sync(); return true; }, e => {
     toast(e.message, e.code === 'popup' || e.code === 'closed' ? ['Other way', () => signInRedirect(cfg.client, write)] : null); return false;
@@ -182,7 +184,8 @@ function area(v, l, o = {}) {
   const w = chartW(), h = wide() ? 240 : 170, mx = Math.max(...v, o.max ?? -1e12), mn = Math.min(...v, o.min ?? 1e12), X = i => 20 + i / (v.length - 1) * (w - 40), Y = x => h - 12 - (x - mn) / (mx - mn || 1) * (h - 34), p = v.map((x, i) => [X(i), Y(x)]), d = smooth(p), k = o.dot ?? v.length - 1;
   return `<svg class="ar" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(o.alt || '')}"><defs><linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ff5a1f" stop-opacity=".3"/><stop offset="1" stop-color="#ff5a1f" stop-opacity="0"/></linearGradient></defs><path d="${d}V${h}H20z" fill="url(#ga)"/>${o.floor !== undefined ? `<path d="M20 ${Y(o.floor)}H${w - 20}" stroke="var(--mut)" stroke-width="1.2" stroke-dasharray="2 5" stroke-linecap="round"/>` : ''}<path d="${d}" fill="none" stroke="#ff5a1f" stroke-width="3" stroke-linecap="round"/><circle cx="${p[k][0]}" cy="${p[k][1]}" r="7" fill="#ff5a1f" stroke="var(--bg)" stroke-width="3"/></svg><div class="cap">${l.map(x => `<span>${x}</span>`).join('')}</div>`;
 }
-const FC = () => forecast(M, cur);
+const FC = n => forecast(M, cur, n);
+const FR = [3, 6, 12, 24, 36, 48, 60], far = () => Math.max(16, fR); // months the Forecast can show, and how far its lists look
 const target = () => Math.round(M.saveTarget * 100) + '%';
 const pct = (a, b) => b ? Math.round(a / b * 100) + '% of income saved. ' : '';
 const last12 = () => Array.from({ length: 12 }, (_, i) => addMonths(cur.ym, i - 11));
@@ -193,12 +196,12 @@ const billed = a => +M.cards.some(c => c.n === a.n); // has an automatic bill
 const nextOf = n => cur.evs.find(e => (e.k === 'card' || e.k === 'loan') && e.to === n);
 
 function fdraw() {
-  const f = FC(), w = chartW(), h = wide() ? 360 : 268, a = [cur.pool, ...f.slice(0, fR).map(x => x.close)], b = [cur.pool, ...f.slice(0, fR).map(x => x.day)]; fS = Math.min(fS, fR - 1);
+  const f = FC(far()), w = chartW(), h = wide() ? 360 : 268, a = [cur.pool, ...f.slice(0, fR).map(x => x.close)], b = [cur.pool, ...f.slice(0, fR).map(x => x.day)]; fS = Math.min(fS, fR - 1);
   const s = f[fS];
   $('fh').innerHTML = `<div class="hero"><p>End of ${mLong(s.m)}</p><div class="fk"><div><div class="big">${P0(s.close)}</div><p><u></u>Scheduled only</p></div><div><div class="big ${s.day < 0 ? 'low' : ''}">${P0(s.day)}</div><p><u class="k"></u>With everyday</p></div></div></div>`;
   const hi = Math.max(...a, ...b, cfg.floor * 2, 1000), lo = Math.min(0, ...b, ...a), sp = [250, 500, 1e3, 2e3, 5e3, 1e4, 2e4, 25e3, 5e4, 1e5, 2e5, 5e5, 1e6].find(s => (hi - lo) / s <= 5) || 1e7, t1 = Math.ceil(hi / sp) * sp, t0 = Math.floor(lo / sp) * sp, X = i => 54 + i / fR * (w - 74), Y = v => 12 + (t1 - v) / (t1 - t0) * (h - 44);
-  let g = ''; for (let v = t0; v <= t1; v += sp) g += `<path d="M54 ${Y(v)}H${w - 20}" stroke="${v ? 'var(--line)' : 'var(--mut)'}" stroke-width="${v ? 1 : 1.4}"/><text x="46" y="${Y(v) + 4.5}" text-anchor="end">${cfg.hide ? '••' : (v < 0 ? '−' : '') + Math.abs(v) / 1e3 + (v ? 'K' : '')}</text>`;
-  const ln = p => smooth(p.map((v, i) => [X(i), Y(v)])), n = fR > 12 ? 4 : fR > 6 ? 3 : 1; let m = ''; for (let i = 1; i <= fR; i++) if ((i - 1) % n === 0) m += `<text x="${X(i)}" y="${h - 6}" text-anchor="${i === fR ? 'end' : 'middle'}" ${i - 1 === fS ? 'fill="var(--ink)" font-weight="600"' : ''}>${MO[mi(f[i - 1].m)]}${fR > 6 ? " '" + f[i - 1].m.slice(2, 4) : ''}</text>`;
+  let g = ''; for (let v = t0; v <= t1; v += sp) g += `<path d="M54 ${Y(v)}H${w - 20}" stroke="${v ? 'var(--line)' : 'var(--mut)'}" stroke-width="${v ? 1 : 1.4}"/><text x="46" y="${Y(v) + 4.5}" text-anchor="end">${cfg.hide ? '••' : (v < 0 ? '−' : '') + (Math.abs(v) >= 1e6 ? Math.abs(v) / 1e6 + 'M' : Math.abs(v) / 1e3 + (v ? 'K' : ''))}</text>`;
+  const ln = p => smooth(p.map((v, i) => [X(i), Y(v)])), n = fR > 6 ? 3 : 1, yr = fR > 12; let m = ''; if (yr) f.slice(0, fR).forEach((x, i) => { if (mi(x.m) === 0) m += `<text x="${X(i + 1)}" y="${h - 6}" text-anchor="${i > fR - 3 ? 'end' : 'middle'}">${x.m.slice(0, 4)}</text>`; }); else for (let i = 1; i <= fR; i++) if ((i - 1) % n === 0) m += `<text x="${X(i)}" y="${h - 6}" text-anchor="${i === fR ? 'end' : 'middle'}" ${i - 1 === fS ? 'fill="var(--ink)" font-weight="600"' : ''}>${MO[mi(f[i - 1].m)]}${fR > 6 ? " '" + f[i - 1].m.slice(2, 4) : ''}</text>`;
   const x = X(fS + 1), v = $('fg'); v.setAttribute('viewBox', `0 0 ${w} ${h}`);
   v.innerHTML = `<defs><linearGradient id="gf" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ff5a1f" stop-opacity=".28"/><stop offset="1" stop-color="#ff5a1f" stop-opacity="0"/></linearGradient></defs><g font-size="13" fill="var(--mut)">${g}${m}</g><path d="${ln(a)}V${Y(0)}H${X(0)}z" fill="url(#gf)"/><path d="M54 ${Y(cfg.floor)}H${w - 20}" stroke="var(--hott)" stroke-width="1.3" stroke-dasharray="2 5" stroke-linecap="round"/><path d="M${x} 6V${h - 26}" stroke="var(--ink)" stroke-width="1.2"/><path d="${ln(b)}" fill="none" stroke="var(--ink)" stroke-width="2.6" stroke-dasharray="7 6" stroke-linecap="round"/><path d="${ln(a)}" fill="none" stroke="#ff5a1f" stroke-width="3.2" stroke-linecap="round"/><circle cx="${x}" cy="${Y(b[fS + 1])}" r="6.5" fill="var(--ink)" stroke="var(--bg)" stroke-width="3"/><circle cx="${x}" cy="${Y(a[fS + 1])}" r="7" fill="#ff5a1f" stroke="var(--bg)" stroke-width="3"/>`;
   const kv = (l, v, c = '') => `<div class="kv"><span>${l}</span><b class="${c}">${v}</b></div>`;
@@ -215,15 +218,16 @@ const R_ = {
     return tot((net < 0 ? 'Overspent in ' : 'Left over in ') + LM[mi(m)], cents(Math.abs(net)), pct(net, inc[cfM]) + `Your target is ${target()}.`) + `<div class="mb">${inc.map((v, i) => `<button data-cm="${i}" aria-pressed="${i === cfM}" aria-label="${mLong(ms[i])}"><div><i style="height:${Math.max(0, v / mx * 100)}%"></i><i style="height:${Math.max(0, ex[i] / mx * 100)}%"></i></div>${MO[mi(ms[i])][0]}</button>`).join('')}</div><div class="card flow" style="margin-top:14px"><div><span><u></u>Income</span><span>${P(inc[cfM])}</span></div><div style="margin:0"><span><u class="o"></u>Spending</span><span>${P(ex[cfM])}</span></div></div>` + head('Where it went') + card(l.map(([c, v, p]) => li(tile(cm(c)), cm(c)[2], prog(v / l[0][1] * 100), P(v), v === p ? 'Same as ' + MO[mi(pm)] : P0(Math.abs(v - p)) + (v > p ? ' more' : ' less'))).join(''));
   },
   forecast() {
-    const f = FC(), rl = realistic(M, st), rt = tightest(rl), t = f[11 - mi(T)], below = v => `${P0(Math.abs(v - cfg.floor))} ${v < cfg.floor ? 'below' : 'above'} floor`;
+    const n = far(), long = fR > 16, f = FC(n), pl = long ? stretches(M, cur, n) : st, tt = tightest(pl), rl = realistic(M, pl), rt = tightest(rl), t = f[11 - mi(T)], below = v => `${P0(Math.abs(v - cfg.floor))} ${v < cfg.floor ? 'below' : 'above'} floor`;
     const cards = sum(Object.values(M.byCard)), low = x => fE ? [x.dayLow, x.dayLowD] : [x.low, x.lowD];
-    return `<div id="fh"></div><div><svg id="fg" class="ar" role="img" aria-label="Projected spending pool at each month end, scheduled items only and with everyday spending"></svg></div>` + seg(['3 months', '6 months', '1 year', 'All'], [3, 6, 12, 16].indexOf(fR), 'fr')
-      + `<div class="two" style="padding-top:16px"><div class="st"><small>Tightest, scheduled only</small>${P(tight.bal)}<small>${dOn(tight)}, ${below(tight.bal)}</small></div><div class="st"><small>Tightest, with everyday</small><span class="${rt.bal < cfg.floor ? 'low' : ''}">${P0(rt.bal)}</span><small>${sd(rt.d)}, ${below(rt.bal)}</small></div></div><div id="fm"></div>`
+    return `<div id="fh"></div><div><svg id="fg" class="ar" role="img" aria-label="Projected spending pool at each month end, scheduled items only and with everyday spending"></svg></div>` + seg(['3M', '6M', '1Y', '2Y', '3Y', '4Y', '5Y'], FR.indexOf(fR), 'fr').replace(/>(\d)([MY])</g, (_, a, b) => ` aria-label="${a} ${b === 'M' ? 'months' : a > 1 ? 'years' : 'year'}">${a}${b}<`)
+      + (long ? `<p class="lab">The next ${fR / 12} years. Pay and bills repeat at today’s amounts until their last date.${addMonths(cur.ym, fR - 1) > M.calEnd.slice(0, 7) ? ` Your workbook plans to ${mLong(M.calEnd)}, and the app carries the schedule on from there.` : ''}</p>` : '')
+      + `<div class="two" style="padding-top:16px"><div class="st"><small>Tightest, scheduled only</small>${P(tt.bal)}<small>${dOn(tt)}, ${below(tt.bal)}</small></div><div class="st"><small>Tightest, with everyday</small><span class="${rt.bal < cfg.floor ? 'low' : ''}">${P0(rt.bal)}</span><small>${sd(rt.d)}, ${below(rt.bal)}</small></div></div><div id="fm"></div>`
       + head('Show days and months') + seg(['Scheduled only', 'With everyday'], fE, 'fe')
       + (fE ? `<div class="say">An estimate: about ${P0(M.everyday)} in a typical month for groceries, eating out, miscellaneous and subscriptions that aren’t in your schedule.${cards >= 1 ? ` About ${P0(cards)} of it goes on cards, so it counts when each bill is due.` : ''}${M.cashPlanned ? ' Cash spending isn’t added, because your scheduled withdrawals cover it.' : ''}</div>` : '')
-      + tightList(fE ? rl : st, fE)
+      + tightList(fE ? rl : pl, fE)
       + (M.yearTarget ? head('Year-end target') + `<div class="card flow"><div><span>Projected Dec 31, ${fE ? 'with everyday' : 'scheduled only'}</span><span>${fE ? P0(t.day) : P(t.close)}</span></div>${prog(Math.max(0, (fE ? t.day : t.close) / M.yearTarget * 100), 1)}<div style="margin:12px 0 0"><span>Target</span><span>${P(M.yearTarget)}</span></div></div>` : '')
-      + head('Month by month') + card(f.map((x, j) => { const [l, d] = low(x), v = fE ? x.day : x.close, p = fE ? P0 : P; return `<button class="kv" data-fm="${j}"><span>${mLong(x.m)}<small class="${l < cfg.floor ? 'low' : ''}">Low ${p(l)}, ${sd(d)}</small></span><b class="${v < 0 ? 'low' : ''}">${p(v)}</b></button>`; }).join(''));
+      + head('Month by month') + (rows => long ? [...new Set(f.map(x => x.m.slice(0, 4)))].map(y => `<details class="card fold"><summary class="li"><div class="g"><b>${y}</b></div><div class="n">${fE ? P0(f.findLast(x => x.m.startsWith(y)).day) : P(f.findLast(x => x.m.startsWith(y)).close)}<small>at the end</small></div></summary>${rows.filter((_, j) => f[j].m.startsWith(y)).join('')}</details>`).join('') : card(rows.join('')))(f.map((x, j) => { const [l, d] = low(x), v = fE ? x.day : x.close, p = fE ? P0 : P; return `<button class="kv" data-fm="${j}"><span>${mLong(x.m)}<small class="${l < cfg.floor ? 'low' : ''}">Low ${p(l)}, ${sd(d)}</small></span><b class="${v < 0 ? 'low' : ''}">${p(v)}</b></button>`; }));
   },
   budget() {
     const l = catsOf(cur.ym).map(c => [c, cur.cat(c, cur.ym), cur.budget[c] || 0]), on = l.filter(x => x[2] > 0).sort((a, b) => b[1] / b[2] - a[1] / a[2]), no = l.filter(x => !x[2] && x[1] > 0).sort((a, b) => b[1] - a[1]), b = sum(on.map(x => x[2])), s = cur.exp(cur.ym), d = r2(b - s), mn = LM[mi(T)];
@@ -255,7 +259,7 @@ const R_ = {
   },
   prefs() {
     const sw = (k, n, s, on = cfg[k]) => `<button class="li" data-set="${k}" role="switch" aria-checked="${!!on}"><div class="g"><b>${n}</b><small>${s}</small></div><span class="sw"></span></button>`, w = waiting().length;
-    return (cfg.demo ? '' : head('Workbook') + card(sw('write', 'Save entries to the workbook', cfg.write ? 'New entries go to your Ledger a few seconds after you save them' : 'Off. The app can only read, and entries stay on this ' + DEV) + li('', signedIn() ? 'Signed in' : 'Not signed in', signedIn() ? 'Google’s pass lasts until ' + new Date(pass.until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : canAuto() ? 'Signs in again by itself' : 'Automatic sign-in didn’t work here', `<span class="mini">${signedIn() ? 'Sync now' : 'Sign in'}</span>`, '', 'data-sync') + (auto().why || cfg.hint ? `<div class="kv"><label for="hint-in">Google email</label><input id="hint-in" type="email" autocomplete="email" placeholder="For automatic sign-in" style="width:200px" value="${esc(cfg.hint || '')}"></div>` : '') + (w ? li('', w + (w === 1 ? ' entry' : ' entries') + ' on this ' + DEV, 'Not in the workbook yet', '<span class="mini">Review</span>', '', 'data-stuck') : ''))) + head('Privacy') + card(sw('hide', 'Hide amounts', 'Covers every balance on screen') + (window.PublicKeyCredential ? sw('lock', 'Unlock with ' + BIO, 'Asks each time you open the app') : '')) + head('Your floor') + `<div class="card"><div class="li"><div class="g"><b>${P0(cfg.floor)}</b><small>The pool should never go below this</small></div><button class="x" data-fl="-1000" aria-label="Lower">−</button><button class="x" data-fl="1000" aria-label="Raise">+</button></div></div>` + head('About') + card(li('', 'Version ' + VERSION, 'Released ' + sd(VERSIONS[0].d), '<span class="mini">What changed</span>', '', 'data-ver')) + `<p class="foot">${cfg.demo ? '<button data-reset>Leave the sample and set up</button>' : '<button data-copy>Copy my setup</button><br><button data-redir>Sign in without the pop-up window</button><br><button data-reset>Sign out and clear this ' + DEV + '</button>'}</p>`;
+    return (cfg.demo ? '' : head('Workbook') + card(sw('write', 'Save entries to the workbook', cfg.write ? 'New entries go to your Ledger a few seconds after you save them' : 'Off. The app can only read, and entries stay on this ' + DEV) + li('', cfg.link ? 'Always-on sync' : 'Always-on sync is off', cfg.link ? 'Syncs by itself, with no Google sign-in' : 'Set it up once and never sign in again', `<span class="mini">${cfg.link ? 'Manage' : 'Set up'}</span>`, '', 'data-link') + (cfg.link ? '' : li('', signedIn() ? 'Signed in' : 'Not signed in', signedIn() ? 'Google’s pass lasts until ' + new Date(pass.until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : canAuto() ? 'Signs in again by itself' : 'Google won’t renew the sign-in by itself here' + (auto().why ? ' (' + esc(auto().why.replace(/_/g, ' ')) + ')' : ''), `<span class="mini">${signedIn() ? 'Sync now' : 'Sign in'}</span>`, '', 'data-sync')) + (!cfg.link && (auto().why || cfg.hint) ? `<div class="kv"><label for="hint-in">Google email</label><input id="hint-in" type="email" autocomplete="email" placeholder="For automatic sign-in" style="width:200px" value="${esc(cfg.hint || '')}"></div>` : '') + (w ? li('', w + (w === 1 ? ' entry' : ' entries') + ' on this ' + DEV, 'Not in the workbook yet', '<span class="mini">Review</span>', '', 'data-stuck') : ''))) + head('Privacy') + card(sw('hide', 'Hide amounts', 'Covers every balance on screen') + (window.PublicKeyCredential ? sw('lock', 'Unlock with ' + BIO, 'Asks each time you open the app') : '')) + head('Your floor') + `<div class="card"><div class="li"><div class="g"><b>${P0(cfg.floor)}</b><small>The pool should never go below this</small></div><button class="x" data-fl="-1000" aria-label="Lower">−</button><button class="x" data-fl="1000" aria-label="Raise">+</button></div></div>` + head('About') + card(li('', 'Version ' + VERSION, 'Released ' + sd(VERSIONS[0].d), '<span class="mini">What changed</span>', '', 'data-ver')) + `<p class="foot">${cfg.demo ? '<button data-reset>Leave the sample and set up</button>' : '<button data-copy>Copy my setup</button><br><button data-redir>Sign in without the pop-up window</button><br><button data-reset>Sign out and clear this ' + DEV + '</button>'}</p>`;
   },
 };
 const catsOf = m => [...new Set([...M.expCats, ...Object.keys(M.byCat).filter(k => k.startsWith('Expense|') && M.byCat[k][m]).map(k => k.slice(8))])].filter(Boolean);
@@ -569,6 +573,31 @@ function turnOnWrite() {
   $('wy').onclick = () => on(false); if ($('wn')) $('wn').onclick = () => on(true);
 }
 
+/* ---------- always-on sync ---------- */
+function linkSetup() {
+  if (cfg.link) {
+    show(X_('Always-on sync') + '<div class="say">It’s on. This ' + DEV + ' syncs without a Google sign-in, using the script in your Google account.</div><button class="go o" id="lc">Copy link for another device</button><button class="go s" id="lx">Turn off here</button><div class="lab">Anyone with the link can read and change your workbook, so send it only to yourself. To cut off every device, archive the deployment in Apps Script.</div>');
+    $('lc').onclick = () => copy(linkText(cfg.link), 'Link copied. On the other device, paste it in Settings > Always-on sync.');
+    $('lx').onclick = () => { delete cfg.link; delete cfg.key; saveCfg(); $('dlg').close(); view(); status(); };
+    return;
+  }
+  cfg.key ||= newKey(); saveCfg();
+  const step = (t, x = '') => `<li><p>${t}</p>${x}</li>`;
+  const d = show(X_('Always-on sync') + `<div class="say">A small script in your own Google account does the syncing, so the app never has to sign in. It takes about 5 minutes, once, and is easiest on a computer.</div>
+<div class="lab">Already set up on another device? Copy the link there and paste it at the bottom here.</div>
+<div class="card"><ol class="steps">${step('Copy the script. It’s made for your workbook.', '<button class="mini" id="ls">Copy the script</button>')}${step('Open a new Apps Script project, with the Google account that owns the workbook.', '<a class="mini" href="https://script.google.com/create" target="_blank" rel="noopener">Open Apps Script</a>')}${step('Delete what’s in the editor, paste the script, and save.')}${step('Beside <b>Services</b>, click <b>+</b>, pick <b>Google Sheets API</b>, and click <b>Add</b>.')}${step('Click <b>Deploy > New deployment</b>. Beside “Select type”, click the gear and pick <b>Web app</b>.')}${step('Set Execute as to <b>Me</b> and Who has access to <b>Anyone</b>. Click <b>Deploy</b>.')}${step('Click <b>Authorize access</b> and allow it. If Google says it hasn’t verified the app, that’s because the script is your own: open <b>Advanced</b> and continue.')}${step('Copy the <b>Web app</b> URL and paste it here.')}</ol></div>
+<label class="fld">Web app URL or link<input id="lu" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec"></label><p class="err" id="le"></p><button class="go o" id="lgo">Connect</button><div class="lab">The link lets whoever has it read and change your workbook, without your Google password. The script can’t open the Logins tab. Keep the link to yourself.</div>`);
+  $('ls').onclick = () => copy(script(cfg.book, cfg.key), 'Script copied');
+  $('lgo').onclick = async () => {
+    const l = parseLink($('lu').value, cfg.key), b = $('lgo'); $('le').textContent = l ? '' : 'Paste the full address. It ends in /exec.'; if (!l) return;
+    b.disabled = true; b.textContent = 'Checking…';
+    try {
+      const got = await client(cfg.book, '', l).load(); if (!build(got, T).accounts.length) throw new ApiError('bad', 'The script answered, but not with your workbook.');
+      cfg.link = l; delete cfg.key; problem = ''; saveCfg(); d.close(); toast('Always-on sync is on'); view(); status(); sync(true);
+    } catch (e) { $('le').textContent = e.message === 'No connection.' ? 'Couldn’t reach the script. Check the address, and that access is set to Anyone.' : e.message; b.disabled = false; b.textContent = 'Connect'; }
+  };
+}
+
 /* ---------- setup and lock ---------- */
 function setup() {
   const s = $('setup'), need = !cfg.demo && !M; s.hidden = !need; if (!need || s.dataset.on && !problem) return; s.dataset.on = 1;
@@ -586,7 +615,7 @@ function setup() {
   $('sde').onclick = () => { cfg.demo = true; saveCfg(); start(); };
   if ($('cpy')) $('cpy').onclick = () => copy(appUrl(), 'Address copied');
   // "Copy my setup" puts both values in one line; either box takes it
-  const split = e => { const m = e.target.value.match(/(\S+\.apps\.googleusercontent\.com)\s+(https:\S+)/); if (m) { $('sc').value = m[1]; $('sb').value = m[2]; } };
+  const split = e => { const k = parseLink(e.target.value), w = e.target.value.match(/\/spreadsheets\/d\/([\w-]{20,})/); if (k && w) { cfg.client = e.target.value.match(/\S+\.apps\.googleusercontent\.com/)?.[0] || ''; cfg.book = w[1]; cfg.link = k; saveCfg(); problem = ''; $('se').textContent = 'Connecting…'; sync(); return; } const m = e.target.value.match(/(\S+\.apps\.googleusercontent\.com)\s+(https:\S+)/); if (m) { $('sc').value = m[1]; $('sb').value = m[2]; } };
   $('sc').oninput = $('sb').oninput = split;
 }
 const copy = (s, msg) => navigator.clipboard.writeText(s).then(() => toast(msg), () => toast('Copying didn’t work. Try again.'));
@@ -612,16 +641,16 @@ document.addEventListener('click', e => {
   else if (d.acct) { acctF = d.acct; filt = 'All'; catF = monF = ''; shown = 120; $('q').value = ''; ledger(); go('ledger'); } else if (d.go) go(d.go); else if (d.as) { aseg = d.as; accts(); } else if (d.f) { filt = d.f; shown = 120; ledger(); } else if (d.clear) { acctF = catF = monF = ''; filt = 'All'; $('q').value = ''; ledger(); } else if ('more' in d) { shown += 300; ledger(); }
   else if (d.day) { document.querySelectorAll('#days button').forEach(x => x.setAttribute('aria-pressed', x === b)); $('d' + d.day).scrollIntoView({ behavior: still(), block: 'start' }); }
   else if (d.q) { const x = M.quick[d.q]; $('desc').value = x.s; add.c = x.c; add.a = x.a; setType('Expense'); }
-  else if (d.cm) { cfM = +d.cm; h(); } else if (d.fr) { fR = [3, 6, 12, 16][d.fr]; h(); } else if (d.fe) { fE = +d.fe; h(); } else if (d.fm) { fS = +d.fm; if (fS >= fR) fR = [3, 6, 12, 16].find(x => x > fS); h(); $('main').scrollTo({ top: 0, behavior: still() }); } else if (d.bud) setBud(d.bud);
+  else if (d.cm) { cfM = +d.cm; h(); } else if (d.fr) { fR = FR[d.fr]; h(); } else if (d.fe) { fE = +d.fe; h(); } else if (d.fm) { fS = +d.fm; if (fS >= fR) fR = FR.find(x => x > fS); h(); $('main').scrollTo({ top: 0, behavior: still() }); } else if (d.bud) setBud(d.bud);
   else if (d.want) { const w = M.wants[d.want]; wi = { ...wi, n: w.n, g: w.g }; if (location.hash === '#whatif') h(); else go('whatif'); } else if (d.wm) { wi.m = +d.wm; h(); } else if (d.wk) { wi.k = [1, 3, 6, 12][d.wk]; h(); } else if (d.sh) { shock[d.sh] ^= 1; h(); }
   else if (d.fund) { const c = busyFirst(names('Cash')).filter(n => n !== d.fund); openAdd({ t: 'Transfer', to: d.fund, a: c[0] }); }
   else if (d.set === 'write') { if (cfg.write) { cfg.write = false; saveCfg(); draw(); h(); toast('The app won’t change your workbook'); if (pass?.write) { revoke(pass.token); pass = null; store.del('pass'); status(); } } else turnOnWrite(); }
   else if (d.set === 'lock') setLock().then(() => { saveCfg(); h(); }); else if (d.set) { cfg[d.set] = !cfg[d.set]; saveCfg(); draw(); if (!M) h(); } else if (d.fl) { cfg.floor = Math.max(0, cfg.floor + +d.fl); saveCfg(); draw(); }
   else if (d.bm) { const m = +d.bm; bM = !m ? '' : bM ? addMonths(bM, m) : m > 0 ? addMonths(cur.ym, 1) : cur.ym; bills(); }
   else if ('safe' in d) safeInfo(); else if ('pol' in d) addPolicy(); else if (d.policy) policy(cur.policies[d.policy]); else if ('score' in d) addScore(); else if ('sign' in d) { add.neg = !add.neg; form(); }
-  else if ('back' in d) go(from); else if ('bill' in d) addBill(); else if ('stuck' in d) review(); else if ('ver' in d) versions(); else if ('reset' in d) confirmReset(); else if ('copy' in d) copy(cfg.client + ' https://docs.google.com/spreadsheets/d/' + cfg.book, 'Setup copied. Paste it into the client ID box.'); else if ('redir' in d) signInRedirect(cfg.client, cfg.write); else if ('sync' in d) tapSync();
+  else if ('back' in d) go(from); else if ('bill' in d) addBill(); else if ('stuck' in d) review(); else if ('ver' in d) versions(); else if ('link' in d) linkSetup(); else if ('reset' in d) confirmReset(); else if ('copy' in d) copy(`${cfg.client} https://docs.google.com/spreadsheets/d/${cfg.book}${cfg.link ? ' ' + linkText(cfg.link) : ''}`.trim(), 'Setup copied. Paste it into the client ID box.'); else if ('redir' in d) signInRedirect(cfg.client, cfg.write); else if ('sync' in d) tapSync();
 });
-const tapSync = () => { if (cfg.demo) return toast('Sample data. Set up your workbook in Settings.'); if (!navigator.onLine) return toast('You’re offline. Entries stay on this ' + DEV + ' until you’re back.'); if (!signedIn() || cfg.write && !pass.write) connect(); else sync(); };
+const tapSync = () => { if (cfg.demo) return toast('Sample data. Set up your workbook in Settings.'); if (!navigator.onLine) return toast('You’re offline. Entries stay on this ' + DEV + ' until you’re back.'); if (!signedIn() || cfg.write && !canWrite()) connect(); else sync(); };
 $('sync').onclick = tapSync;
 $('acts').innerHTML = [['basket', 'Expense', 'Expense'], ['swap', 'Transfer', 'Transfer'], ['down', 'Income', 'Income'], ['cal', 'Pay a bill', '']].map(x => `<button ${x[2] ? `data-new="${x[2]}"` : 'data-go="bills"'}><span>${ic(x[0])}</span>${x[1]}</button>`).join('');
 $('plus').innerHTML = ic('plus') + '<span>Add an entry</span><kbd>N</kbd>'; place(); $('bk').innerHTML = ic('back'); document.querySelectorAll('.mnav .x').forEach(b => b.innerHTML = ic('back')); document.querySelector('#add .x').innerHTML = ic('x'); $('plus').onclick = () => openAdd({});
@@ -683,7 +712,7 @@ async function watch() {
 // ever shows a page of its own instead of returning, this stops after two goes. A clean "no" waits six hours.
 function auto() { try { return JSON.parse(localStorage.getItem('finance.auto')) || {}; } catch { return {}; } }
 function setAuto(o) { localStorage.setItem('finance.auto', JSON.stringify(o)); }
-function canAuto() { const a = auto(); return !cfg.demo && !!cfg.client && !!cfg.book && !!rawAt && (a.tries || 0) < 2 && !(a.until > Date.now()); }
+function canAuto() { const a = auto(); return !cfg.demo && !cfg.link && !!cfg.client && !!cfg.book && !!rawAt && (a.tries || 0) < 2 && !(a.until > Date.now()); }
 let leaving = false;
 async function stayIn(now) {
   if (leaving || !canAuto() || !navigator.onLine || document.hidden || pass && pass.until - Date.now() > 300000 && (!cfg.write || pass.write)) return false;
@@ -714,7 +743,7 @@ async function start() {
     pass = pass || await store.get('pass').catch(() => null) || null;
   }
   if (!back.s) fS = Math.min(2, fR - 1); draw(); status(); setup(); view();
-  if (!cfg.demo) { loadGoogle().catch(() => {}); if (!await stayIn(true)) sync(true); }
+  if (!cfg.demo) { if (!cfg.link) loadGoogle().catch(() => {}); if (!await stayIn(true)) sync(true); }
 }
 try { cfg = { ...cfg, ...JSON.parse(localStorage.getItem('finance.cfg')) }; } catch { /* first run */ }
 try { const p = returned(); if (p) { pass = p; setAuto({}); await store.set('pass', p); } }
