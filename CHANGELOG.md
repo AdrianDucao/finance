@@ -2,7 +2,10 @@
 
 Newest first. Times are Manila. The code in brackets is the commit that holds each version. This file is made from `versions.js`.
 
-## 1.14 (2026-12-28)
+## 1.15 (2026-12-28)
+- Always-on sync tells you when a pasted link is missing its key, and where to copy the right one.
+
+## 1.14 (2026-12-28) [`0bd5e18`](https://github.com/AdrianDucao/finance/tree/0bd5e18)
 - Always-on sync, in Settings: set it up once and the app syncs without signing in to Google again. It works on every device you give the link to.
 - Forecast: see 2, 3, 4 or 5 years ahead. Past the end of your workbook's plan, the app repeats your schedule at today's amounts.
 

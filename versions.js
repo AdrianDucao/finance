@@ -1,7 +1,10 @@
 // Every version, newest first. The app and CHANGELOG.md both come from this list:
 // add an entry here, then run `npm run changelog`.
 export const VERSIONS = [
-  { v: '1.14', d: '2026-12-28', commit: '', what: [
+  { v: '1.15', d: '2026-12-28', commit: '', what: [
+    "Always-on sync tells you when a pasted link is missing its key, and where to copy the right one.",
+  ] },
+  { v: '1.14', d: '2026-12-28', commit: '0bd5e18', what: [
     "Always-on sync, in Settings: set it up once and the app syncs without signing in to Google again. It works on every device you give the link to.",
     "Forecast: see 2, 3, 4 or 5 years ahead. Past the end of your workbook's plan, the app repeats your schedule at today's amounts.",
   ] },
