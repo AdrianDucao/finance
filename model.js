@@ -12,7 +12,7 @@ export const RANGES = {
   blog: "'Budget Log'!A6:D605",
   funds: 'Funds!A6:E18',
   wants: 'Wants!A6:G60',
-  pol: 'Policies!A5:P40',
+  pol: 'Policies!A5:S40',
   credit: "'Credit Log'!A2:C1000",
 };
 export const POL_FIRST = 5, POL_LAST = 34, CRED_FIRST = 2, CRED_LAST = 1000;
@@ -152,7 +152,8 @@ export function build(raw, today) {
   M.hist = (raw.hist || []).map(r => ({ m: toIso(r[0]).slice(0, 7), nw: r[17] })).filter(r => r.m && typeof r.nw === 'number');
   M.goals = (raw.funds || []).filter(r => r[0] && num(r[3]) && M.acct[r[2]] && num(r[3]) !== M.yearTarget).map(r => ({ n: str(r[0]), a: str(r[2]), g: num(r[3]), d: toIso(r[4]) }));
   M.wants = (raw.wants || []).filter(r => r[1] && num(r[2]) && !/bought|done|cancel/i.test(r[3])).map(r => ({ n: str(r[1]).trim(), g: num(r[2]) }));
-  M.policies = (raw.pol || []).filter(r => r[0] && r[0] !== 'Policy').map(r => ({ n: str(r[0]), cover: num(r[5]), prem: num(r[8]), from: str(r[9]), next: toIso(r[10]) }));
+  M.policies = (raw.pol || []).filter(r => r[0] && r[0] !== 'Policy').map(r => ({ n: str(r[0]), cover: num(r[5]), prem: num(r[8]), from: str(r[9]), next: toIso(r[10]),
+    ins: str(r[1]), type: str(r[2]), who: str(r[3]), no: str(r[4]), pay: num(r[6]), f: str(r[7]), flag: str(r[12]), end: toIso(r[13]), cash: num(r[14]), paid: num(r[15]), ben: str(r[16]).trim(), start: toIso(r[17]), note: str(r[18]).trim() }));
   const sc = (raw.credit || []).filter(r => typeof r[2] === 'number').reduce((a, r) => a && num(a[0]) > num(r[0]) ? a : r, null);
   M.score = sc ? { v: sc[2], d: toIso(sc[0]) } : null;
   M.creditUser = str((raw.credit || []).findLast(r => r[1])?.[1]);
@@ -235,7 +236,8 @@ export function calc(M, queue) {
       }
     }
     if (op.kind === 'bill') extra.push({ id: op.id, d: op.r.d, n: op.r.n, g: -op.r.g, type: 'Expense', w: 30, k: 'exp', a: op.r.a, c: op.r.c, to: '', i: 0, op: op.id });
-    if (op.kind === 'pol') policies.push({ n: op.r.n, cover: op.r.cover, prem: r2(op.r.prem * (PER_YEAR[op.r.f] || 0)), from: op.r.a, next: op.r.start > M.today ? op.r.start : '', op: op.id });
+    if (op.kind === 'pol') policies.push({ n: op.r.n, cover: op.r.cover, prem: r2(op.r.prem * (PER_YEAR[op.r.f] || 0)), from: op.r.a, next: op.r.start > M.today ? op.r.start : '', op: op.id,
+      ins: op.r.ins, type: op.r.type, who: op.r.who, no: op.r.no, pay: op.r.prem, f: op.r.f, flag: '', end: op.r.end, cash: 0, paid: 0, ben: op.r.ben, start: op.r.start, note: op.r.note });
     if (op.kind === 'score' && (!score || op.d >= score.d)) score = { v: op.v, d: op.d };
     if (op.kind === 'bud') { budgetNext[op.c] = op.g; if (op.d <= ym + '-01') budget[op.c] = op.g; }
   }

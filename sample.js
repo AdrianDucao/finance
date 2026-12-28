@@ -50,7 +50,7 @@ export function sample(today) {
     retired: SCH.map(s => [s[0]]), cal, hist: Object.entries(nws).map(([m, v]) => [S(X(m)), +m.slice(0, 4), ...Array(15).fill(''), v]),
     blog: EXP.map(c => [S(open), c[0], c[2], '']), funds: [['Rainy day', '', 'Rainy Day Fund', 60000, ''], ['Beach trip', '', 'Beach Trip Fund', 30000, S(on(addMonths(ym, 6), 1))]],
     wants: [[1, 'New laptop', 45000, 'Planned'], [2, 'Weekend trip', 8000, 'Saving for it']],
-    pol: [['Policy'], ['Family Life Plan', '', '', '', '', 300000, 1800, 'Annual', 1800, 'Blue Card', S(plus(today, 200))]], credit: [],
+    pol: [['Policy'], ['Family Life Plan', 'Sample Life Insurance', 'Term life', 'Alex Sample', 'SL-000123', 300000, 1800, 'Annual', 1800, 'Blue Card', S(plus(today, 200)), 200, 'OK', S(plus(today, 199)), '', 1800, 'Sam Sample, 100%\n\nClaims: call the insurer within 30 days.', S(plus(today, -165)), 'Renews by itself each year.']], credit: [],
   };
   return Object.fromEntries(Object.keys(RANGES).map(k => [k, raw[k]]));
 }
