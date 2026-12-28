@@ -1,4 +1,4 @@
-import { build, calc, forecast, realistic, stretches, tightest, dips, safe, POLICY_TYPES, toSerial, planRows, billDue, fits, edited, differs, needs, TYPES, r2, plus, days, addMonths, monthDays } from './model.js';
+import { build, calc, later, lost, forecast, realistic, stretches, tightest, dips, safe, POLICY_TYPES, toSerial, planRows, billDue, fits, edited, differs, needs, TYPES, r2, plus, days, addMonths, monthDays } from './model.js';
 import { client, signIn, signInRedirect, loadGoogle, googleReady, returned, revoke, appUrl, ApiError } from './sheets.js';
 import { newKey, parseLink, linkText, script } from './link.js';
 import * as store from './store.js';
@@ -60,15 +60,19 @@ async function sync(quiet) {
     if (!lock) return;
     busy = true; status();
     const api = client(cfg.book, pass?.token, cfg.link);
+    let sent = false;
     try {
       if (!M) await fetchAll(api);
       if (cfg.write && canWrite()) for (const op of [...q]) {
         if (!q.includes(op) || op.state !== 'wait' || Date.now() - op.at < HOLD) continue;
         op.busy = true;
-        try { await api.send(op, M, saveQ); op.state = 'sent'; }
+        const had = op.kind === 'log' ? op.rows.map(x => M.ledger.filter(y => !differs(x, { ...y, note: x.note }).length).length) : undefined;
+        try { await api.send(op, M, saveQ); op.state = 'sent'; sent = true; keep(op, had); }
         catch (e) { if (!/^(check|bad|full|denied)$/.test(e.code)) throw e; op.state = 'stuck'; op.msg = e.message; }
         finally { delete op.busy; await saveQ(); }
       }
+      // give another device that is saving right now a moment to finish, then check that nothing was saved over
+      if (sent) { await saveDone(); await new Promise(r => setTimeout(r, SETTLE)); setTimeout(() => sync(true), 65000); }
       await fetchAll(api);
       problem = '';
     } catch (e) {
@@ -78,8 +82,26 @@ async function sync(quiet) {
       if (!quiet) toast(problem);
     }
     busy = false; if (M) draw(); status(); setup();
+    // something saved while this was running has to wait for its own turn
+    if (!problem && cfg.write && waiting().length) setTimeout(() => sync(true), Math.max(200, Math.min(...waiting().map(o => o.at)) + HOLD - Date.now() + 100));
   };
   if (navigator.locks) await navigator.locks.request('finance-sync', { ifAvailable: true }, work); else await work(true);
+}
+const SETTLE = 3000;
+let done = []; // what this device saved to the workbook, newest last
+const saveDone = () => store.set('done', done);
+function keep(op, had) {
+  const { state, busy: _, msg, ...o } = op;
+  if (op.kind === 'edit') for (const r of done) if (r.op.kind === 'log' && op.row >= r.op.row && op.row < r.op.row + r.op.rows.length) r.ok = true;
+  done = [...done, { at: Date.now(), op: structuredClone(o), had }].slice(-200);
+}
+function recheck() {
+  if (!done.some(r => !r.ok)) return;
+  const { again, ask } = lost(M, done, Date.now()), id = () => ({ id: uid(), at: 0 });
+  for (const o of again) q.push({ ...structuredClone(o), ...id(), state: 'wait' });
+  for (const o of ask) { const x = { ...structuredClone(o), ...id(), state: 'stuck', msg: 'This was saved, but it isn’t in the workbook now. It may have been changed or removed there, or saved over by another device.' }; if (x.kind === 'log' || x.kind === 'bill') delete x.row; q.push(x); }
+  if (again.length) { toast('Another device saved over an entry. Sending it again.'); setTimeout(() => sync(true), 500); }
+  return saveDone();
 }
 async function fetchAll(api) {
   const got = await api.load(), next = build(got, T);
@@ -87,6 +109,7 @@ async function fetchAll(api) {
   raw = got; M = next; rawAt = Date.now();
   // what was sent is in the fresh copy now
   q = q.filter(o => o.state !== 'sent');
+  await recheck();
   await store.set('raw', { raw, at: rawAt }); await saveQ();
 }
 function status() {
@@ -259,7 +282,7 @@ const R_ = {
   },
   prefs() {
     const sw = (k, n, s, on = cfg[k]) => `<button class="li" data-set="${k}" role="switch" aria-checked="${!!on}"><div class="g"><b>${n}</b><small>${s}</small></div><span class="sw"></span></button>`, w = waiting().length;
-    return (cfg.demo ? '' : head('Workbook') + card(sw('write', 'Save entries to the workbook', cfg.write ? 'New entries go to your Ledger a few seconds after you save them' : 'Off. The app can only read, and entries stay on this ' + DEV) + li('', cfg.link ? 'Always-on sync' : 'Always-on sync is off', cfg.link ? 'Syncs by itself, with no Google sign-in' : 'Set it up once and never sign in again', `<span class="mini">${cfg.link ? 'Manage' : 'Set up'}</span>`, '', 'data-link') + (cfg.link ? '' : li('', signedIn() ? 'Signed in' : 'Not signed in', signedIn() ? 'Google’s pass lasts until ' + new Date(pass.until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : canAuto() ? 'Signs in again by itself' : 'Google won’t renew the sign-in by itself here' + (auto().why ? ' (' + esc(auto().why.replace(/_/g, ' ')) + ')' : ''), `<span class="mini">${signedIn() ? 'Sync now' : 'Sign in'}</span>`, '', 'data-sync')) + (!cfg.link && (auto().why || cfg.hint) ? `<div class="kv"><label for="hint-in">Google email</label><input id="hint-in" type="email" autocomplete="email" placeholder="For automatic sign-in" style="width:200px" value="${esc(cfg.hint || '')}"></div>` : '') + (w ? li('', w + (w === 1 ? ' entry' : ' entries') + ' on this ' + DEV, 'Not in the workbook yet', '<span class="mini">Review</span>', '', 'data-stuck') : ''))) + head('Privacy') + card(sw('hide', 'Hide amounts', 'Covers every balance on screen') + (window.PublicKeyCredential ? sw('lock', 'Unlock with ' + BIO, 'Asks each time you open the app') : '')) + head('Your floor') + `<div class="card"><div class="li"><div class="g"><b>${P0(cfg.floor)}</b><small>The pool should never go below this</small></div><button class="x" data-fl="-1000" aria-label="Lower">−</button><button class="x" data-fl="1000" aria-label="Raise">+</button></div></div>` + head('About') + card(li('', 'Version ' + VERSION, 'Released ' + sd(VERSIONS[0].d), '<span class="mini">What changed</span>', '', 'data-ver')) + `<p class="foot">${cfg.demo ? '<button data-reset>Leave the sample and set up</button>' : '<button data-copy>Copy my setup</button><br><button data-redir>Sign in without the pop-up window</button><br><button data-reset>Sign out and clear this ' + DEV + '</button>'}</p>`;
+    return (cfg.demo ? '' : head('Workbook') + card(sw('write', 'Save entries to the workbook', cfg.write ? 'New entries go to your Ledger a few seconds after you save them' : 'Off. The app can only read, and entries stay on this ' + DEV) + li('', cfg.link ? 'Always-on sync' : 'Always-on sync is off', cfg.link ? 'Syncs by itself, with no Google sign-in' : 'Set it up once and never sign in again', `<span class="mini">${cfg.link ? 'Manage' : 'Set up'}</span>`, '', 'data-link') + (cfg.link ? '' : li('', signedIn() ? 'Signed in' : 'Not signed in', signedIn() ? 'Google’s pass lasts until ' + new Date(pass.until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : canAuto() ? 'Signs in again by itself' : 'Google won’t renew the sign-in by itself here' + (auto().why ? ' (' + esc(auto().why.replace(/_/g, ' ')) + ')' : ''), `<span class="mini">${signedIn() ? 'Sync now' : 'Sign in'}</span>`, '', 'data-sync')) + (!cfg.link && (auto().why || cfg.hint) ? `<div class="kv"><label for="hint-in">Google email</label><input id="hint-in" type="email" autocomplete="email" placeholder="For automatic sign-in" style="width:200px" value="${esc(cfg.hint || '')}"></div>` : '') + (w ? li('', w + (w === 1 ? ' entry' : ' entries') + ' on this ' + DEV, 'Not in the workbook yet', '<span class="mini">Review</span>', '', 'data-stuck') : '') + (done.length ? li('', 'Saved from this ' + DEV, 'What the app changed, with the old values', '<span class="mini">See</span>', '', 'data-done') : ''))) + head('Privacy') + card(sw('hide', 'Hide amounts', 'Covers every balance on screen') + (window.PublicKeyCredential ? sw('lock', 'Unlock with ' + BIO, 'Asks each time you open the app') : '')) + head('Your floor') + `<div class="card"><div class="li"><div class="g"><b>${P0(cfg.floor)}</b><small>The pool should never go below this</small></div><button class="x" data-fl="-1000" aria-label="Lower">−</button><button class="x" data-fl="1000" aria-label="Raise">+</button></div></div>` + head('About') + card(li('', 'Version ' + VERSION, 'Released ' + sd(VERSIONS[0].d), '<span class="mini">What changed</span>', '', 'data-ver')) + `<p class="foot">${cfg.demo ? '<button data-reset>Leave the sample and set up</button>' : '<button data-copy>Copy my setup</button><br><button data-redir>Sign in without the pop-up window</button><br><button data-reset>Sign out and clear this ' + DEV + '</button>'}</p>`;
   },
 };
 const catsOf = m => [...new Set([...M.expCats, ...Object.keys(M.byCat).filter(k => k.startsWith('Expense|') && M.byCat[k][m]).map(k => k.slice(8))])].filter(Boolean);
@@ -407,17 +430,65 @@ function setBud(c) {
   const sv = e => { e.preventDefault(); const g = Math.max(0, num($('bg').value)); d.close(); if (g === (cur.budgetNext[c] || 0)) return; const last = [M.budgetLast[c] || '', ...q.filter(o => o.kind === 'bud' && o.c === c).map(o => o.d)].sort().pop(), op = push({ kind: 'bud', c, g, d: last >= T ? plus(last, 1) : T }); toast(cm(c)[2] + ' budget saved', ['Undo', () => cancel(op)]); };
   $('bf').onsubmit = sv; $('bsv').onclick = sv;
 }
+const EVERY = { Weekly: 'every week', 'Every 2 weeks': 'every 2 weeks', Monthly: 'a month', Quarterly: 'every 3 months', Yearly: 'a year' };
 function addBill() {
-  const cats = M.expCats, dc = cats.find(c => /credit line/i.test(c)) || cats[0], ac = busyFirst(names('Cash')), max = plus(T, 700);
-  const d = show(X_('Add a one-off bill') + `<form id="nb"><div class="mid" style="padding-top:18px"><label>₱<input id="ng" class="amtin" inputmode="decimal" aria-label="Bill amount" placeholder="0"></label></div><div class="card"><div class="kv"><label for="nn">Name</label><input id="nn" placeholder="What is it for?" autocomplete="off" style="width:200px"></div><div class="kv"><label for="nd">Due date</label><input id="nd" type="date" min="${T}" max="${max}" value="${plus(T, 14)}" style="width:170px"></div><div class="kv"><label for="nc">Category</label><select id="nc">${cats.map(c => `<option value="${esc(c)}" ${c === dc ? 'selected' : ''}>${esc(cm(c)[2])}</option>`).join('')}</select></div><div class="kv"><label for="na">Pay from</label><select id="na">${ac.map(a => `<option value="${esc(a)}">${esc(an(a))}</option>`).join('')}</select></div></div><div class="say">It goes in your Scheduled tab and straight into the forecast.</div><button class="go o" id="nsv">Add bill</button></form>`);
-  const ck = () => $('nsv').disabled = !(num($('ng').value) > 0 && $('nn').value.trim() && $('nd').value >= T && $('nd').value <= max); d.oninput = ck; ck();
+  const ac = busyFirst(names('Cash')), max = plus(T, 700), row = (id, l, x) => `<div class="kv"><label for="${id}">${l}</label>${x}</div>`, opt = (v, t, on) => `<option value="${esc(v)}" ${on ? 'selected' : ''}>${esc(t)}</option>`;
+  const d = show(X_('Add to your schedule') + `<form id="nb"><div class="mid" style="padding-top:18px"><label>₱<input id="ng" class="amtin" inputmode="decimal" aria-label="Amount" placeholder="0"></label></div><div class="card">${row('nt', 'What it is', `<select id="nt">${opt('Expense', 'A bill')}${opt('Income', 'Income')}</select>`)}${row('nn', 'Name', '<input id="nn" placeholder="What is it for?" autocomplete="off" style="width:200px">')}${row('nf', 'Repeats', `<select id="nf">${opt('Once', 'Just once')}${Object.keys(EVERY).map(f => opt(f, f)).join('')}</select>`)}${row('nd', '<span id="ndl">Due date</span>', `<input id="nd" type="date" min="${T}" max="${max}" value="${plus(T, 14)}" style="width:170px">`)}<div class="kv" id="nlr" hidden><label for="nl">Last date, if it ends</label><input id="nl" type="date" min="${T}" style="width:170px"></div>${row('nc', 'Category', '<select id="nc"></select>')}${row('na', '<span id="nal">Pay from</span>', `<select id="na">${ac.map(a => opt(a, an(a))).join('')}</select>`)}</div><div class="say">It goes in your Scheduled tab and straight into the forecast.</div><button class="go o" id="nsv">Add it</button></form>`);
+  const inn = () => $('nt').value === 'Income', cats = () => { const l = inn() ? M.incCats : M.expCats, dc = l.find(c => /credit line/i.test(c)) || l[0]; $('nc').innerHTML = l.map(c => opt(c, inn() ? im(c)[2] : cm(c)[2], c === dc)).join(''); $('nal').textContent = inn() ? 'Paid into' : 'Pay from'; };
+  const ck = () => { const rep = $('nf').value !== 'Once'; $('nlr').hidden = !rep; $('ndl').textContent = rep ? 'First date' : inn() ? 'Expected' : 'Due date'; $('nsv').disabled = !(num($('ng').value) > 0 && $('nn').value.trim() && $('nd').value >= T && $('nd').value <= max && (!rep || !$('nl').value || $('nl').value >= $('nd').value)); };
+  $('nt').onchange = cats; d.oninput = ck; cats(); ck();
   $('nb').onsubmit = e => {
     e.preventDefault(); ck(); if ($('nsv').disabled) return;
-    const due = $('nd').value, used = n => M.refs.has(n.toLowerCase()) || cur.evs.some(x => x.n.toLowerCase() === n.toLowerCase());
+    const due = $('nd').value, f = $('nf').value, used = n => M.refs.has(n.toLowerCase()) || cur.evs.some(x => x.n.toLowerCase() === n.toLowerCase());
     // a repeated name would match older payments, so it gets the due date added
     let n = $('nn').value.trim(); if (used(n)) n += ' ' + sd(due); for (let k = 2; used(n); k++) n = $('nn').value.trim() + ' ' + sd(due) + ' (' + k + ')';
-    d.close(); const op = push({ kind: 'bill', r: { n, d: due, g: num($('ng').value), c: $('nc').value, a: $('na').value } }); toast('Bill added', ['Undo', () => cancel(op)]);
+    d.close(); const op = push({ kind: 'bill', r: { n, t: $('nt').value, d: due, first: due, last: f === 'Once' ? '' : $('nl').value, f, g: num($('ng').value), c: $('nc').value, a: $('na').value } }); toast(inn() ? 'Income added' : 'Bill added', ['Undo', () => cancel(op)]);
   };
+}
+
+/* ---------- repeating bills and income ---------- */
+const planned = row => cur.all.filter(e => e.row === row && !e.op), slotOf = row => M.sched.find(s => s.row === row);
+const canPlan = row => { const s = row && slotOf(row); return !!s && !s.stmt && s.g > 0; }, isOnce = row => slotOf(row)?.f === 'Once';
+function schedSays({ set, add }) {
+  if (add) return `${P(add.g)} from ${sd(add.first)}`;
+  if (set.g === 0) return 'removed';
+  return [set.g !== undefined ? P(set.g) : '', set.first ? 'moved to ' + sd(set.first) : '', set.last ? 'ends ' + sd(set.last) : ''].filter(Boolean).join(', ');
+}
+function plans() {
+  const l = M.sched.filter(s => canPlan(s.row)).map(s => ({ s, e: planned(s.row)[0] })).filter(x => x.e).sort((a, b) => a.e.d < b.e.d ? -1 : 1);
+  const part = (t, f) => { const x = l.filter(({ s }) => f(s)); return x.length ? head(t) + card(x.map(({ s, e }) => li(tile(em(e)), nice(s.n), `Next ${sd(e.d)}${s.last ? ', until ' + sd(s.last) : ''}`, P(s.g), EVERY[s.f] || 'once', `data-item="${s.row}"`)).join('')) : ''; };
+  show(X_('Your schedule') + `<div class="lab">${TAP} one to change its amount or stop it. Card bills aren’t here, because they follow what you charge.</div>` + part('Bills', s => s.t === 'Expense') + part('Income', s => s.t === 'Income') + part('Savings and transfers', s => !/^(Expense|Income)$/.test(s.t)) + '<button class="go o" data-bill>Add a bill or income</button>');
+}
+function planItem(row) {
+  const s = slotOf(row), l = planned(row);
+  if (!s || !l.length) return toast('Nothing more is planned for this one.');
+  if (q.some(o => o.kind === 'sched' && o.slot === row)) return toast('Your last change to this one is still syncing.');
+  const was = { n: s.n, g: s.g, first: s.first, last: s.last }, once = s.f === 'Once', next = l[0].d, save = (set, add, msg) => { $('dlg').close(); const op = push({ kind: 'sched', slot: row, was, set, ...(add ? { add } : {}) }); toast(msg, ['Undo', () => cancel(op)]); };
+  const top = X_() + `<div class="mid" style="margin-top:-30px">${tile(em(l[0]))}<h2>${esc(nice(s.n))}</h2><p>${P(s.g)} ${once ? 'on ' + sd(next) : EVERY[s.f] + (s.last ? ', until ' + sd(s.last) : '')}</p><label>₱<input id="ig" class="amtin" inputmode="decimal" aria-label="Amount" value="${fmt(s.g).slice(1)}"></label></div>`;
+  if (once) {
+    const d = show(top + `<div class="card"><div class="kv"><label for="id">Date</label><input id="id" type="date" min="${T}" value="${next}" style="width:170px"></div></div><button class="go o" id="is">Save</button><button class="go s" id="ix">Remove it</button><div class="lab">Removing sets the amount to zero. The row stays in your Scheduled tab.</div>`);
+    const ck = () => $('is').disabled = !(num($('ig').value) > 0 && $('id').value >= T) || num($('ig').value) === s.g && $('id').value === s.first; d.oninput = ck; ck();
+    $('is').onclick = () => { const g = num($('ig').value), f = $('id').value; save({ ...(g !== s.g ? { g } : {}), ...(f !== s.first ? { first: f } : {}) }, null, 'Changed'); };
+    $('ix').onclick = () => save({ g: 0 }, null, 'Removed');
+    return;
+  }
+  // a new amount can't start on a shortened month end, or the later dates would shift to that day
+  const starts = l.map(e => e.d).filter(d => !/^(Monthly|Quarterly|Yearly)$/.test(s.f) || d.slice(8) === s.first.slice(8)).slice(0, 12);
+  const d = show(top + `<div class="card"><div class="kv"><label for="if">New amount starts</label><select id="if">${starts.map(x => `<option value="${x}">${sd(x)}</option>`).join('')}</select></div></div><button class="go o" id="is">Save new amount</button><div class="lab">Earlier dates keep ${P(s.g)}.</div>${head('Stop it')}<div class="card"><div class="kv"><label for="il">Last one</label><select id="il"><option value="">None, stop now</option>${l.slice(0, 24).map(e => `<option value="${e.d}">${sd(e.d)}</option>`).join('')}</select></div></div><button class="go s" id="ix">Stop it</button>`);
+  const ck = () => $('is').disabled = !(num($('ig').value) > 0) || num($('ig').value) === s.g || !starts.length; d.oninput = ck; ck();
+  $('is').onclick = () => {
+    const g = num($('ig').value), f = $('if').value;
+    if (f <= s.first) return save({ g }, null, 'New amount saved');
+    save({ last: plus(f, -1) }, { n: s.n, t: s.t, c: s.c, a: s.a, to: s.to, g, f: s.f, first: f, last: s.last, note: `New amount from ${sd(f)}, was ${s.g}. Set in the app` }, 'New amount saved');
+  };
+  $('ix').onclick = () => save({ last: $('il').value || plus(next, -1) }, null, 'It will stop');
+}
+
+/* ---------- what this device saved ---------- */
+function madeHere() {
+  const val = (k, v) => k === 'g' ? P(v) : k === 'd' || k === 'first' || k === 'last' ? v ? sd(v) : 'none' : esc(v || 'blank');
+  const old = o => o.kind === 'edit' ? 'Was: ' + differs(o.was, o.to).map(k => val(k, o.was[k])).join(', ') + `. Ledger row ${o.row}` : o.kind === 'sched' ? 'Was: ' + (o.add ? P(o.was.g) : Object.keys(o.set).map(k => val(k, o.was[k])).join(', ')) + `. Scheduled row ${o.slot}` : o.kind === 'log' ? `New, Ledger row ${o.row}` : 'New';
+  show(X_('Saved from this ' + DEV) + `<div class="lab">The last ${done.length === 1 ? 'change' : done.length + ' changes'}. For anything older, or made elsewhere, open the workbook in Google Sheets and use File > Version history.</div>` + card([...done].reverse().map(r => `<div class="led"><div><span>${new Date(r.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></div><p style="color:inherit">${esc(opName(r.op))}</p><p>${old(r.op)}</p></div>`).join('')));
 }
 function setType(t) {
   const a = add, cash = busyFirst(names('Cash')); a.t = t;
@@ -455,10 +526,10 @@ function picker(k) {
 }
 function pay(id) {
   const e = cur.evs.find(x => x.id === id); if (!e) return;
-  if (e.op) return toast('This bill is waiting to sync. Log it once it’s in the workbook.');
+  if (e.op) return toast('This is waiting to sync. Log it once it’s in the workbook.');
   const inn = e.g > 0, op = opens(e); let a = e.a;
   const dl = show(X_() + `<div class="mid" style="margin-top:-30px">${tile(em(e))}<h2>${esc(nice(e.n))}</h2><p>${inn ? 'Expected' : 'Due'} ${wd(e.d)}, ${sd(e.d)}</p><label>₱<input id="pg" class="amtin" inputmode="decimal" aria-label="Amount" value="${fmt(Math.abs(e.g)).slice(1)}"></label></div>
- ${op ? `<div class="lab" style="padding-top:0">${inn ? 'Paid into' : 'Pay from'}</div><div class="reel from" id="pa"></div>${e.k === 'loan' ? `<div class="card" style="margin-top:12px"><div class="kv"><label for="pi">Interest and fees</label><input id="pi" inputmode="decimal" value="${fmt(e.i).slice(1)}"></div></div>` : ''}` : ''}<div id="pv"></div><button class="go o" id="pgo"></button>`);
+ ${op ? `<div class="lab" style="padding-top:0">${inn ? 'Paid into' : 'Pay from'}</div><div class="reel from" id="pa"></div>${e.k === 'loan' ? `<div class="card" style="margin-top:12px"><div class="kv"><label for="pi">Interest and fees</label><input id="pi" inputmode="decimal" value="${fmt(e.i).slice(1)}"></div></div>` : ''}` : ''}<div id="pv"></div><button class="go o" id="pgo"></button>${canPlan(e.row) ? `<button class="go s" data-item="${e.row}">${isOnce(e.row) ? 'Change or remove it' : 'Change or stop it'}</button>` : ''}`);
   const chips = () => { if (!op) return; $('pa').innerHTML = [a, ...busyFirst(names('Cash')).filter(n => n !== a && (inn || B(n) >= 1))].filter(Boolean).map(n => `<button data-pa="${esc(n)}" aria-pressed="${n === a}">${esc(an(n))}<small>${P(B(n))}</small></button>`).join(''); $('pa').querySelectorAll('button').forEach(b => b.onclick = () => { a = b.dataset.pa; chips(); up(); }); $('pa').scrollLeft = 0; };
   const up = () => {
     const g = num($('pg').value), i = $('pi') ? num($('pi').value) : 0, bad = g <= 0 || i < 0 || i > g || !a; let h = '', s, need;
@@ -558,10 +629,10 @@ function pickRef(on, o, done) {
   };
   $('rq').oninput = list; list(); d.showModal(); d.scrollTop = 0; $('rq').blur();
 }
-const opName = o => o.kind === 'log' ? o.rows.map(r => `${r.t}, ${nice(r.s || r.c || r.to)}, ${P(r.g)}`).join(' and ') : o.kind === 'edit' ? `Change to ${nice(o.was.s || o.was.c || o.was.t)}, ${sd(o.was.d)}: ${differs(o.was, o.to).map(k => LABEL[k].toLowerCase()).join(', ')}` : o.kind === 'pol' ? `Policy, ${o.r.n}` : o.kind === 'score' ? `Credit score, ${o.v}` : o.kind === 'bill' ? `Bill, ${o.r.n}, ${P(o.r.g)}` : `${cm(o.c)[2]} budget, ${P(o.g)}`;
+const opName = o => o.kind === 'log' ? o.rows.map(r => `${r.t}, ${nice(r.s || r.c || r.to)}, ${P(r.g)}`).join(' and ') : o.kind === 'edit' ? `Change to ${nice(o.was.s || o.was.c || o.was.t)}, ${sd(o.was.d)}: ${differs(o.was, o.to).map(k => LABEL[k].toLowerCase()).join(', ')}` : o.kind === 'pol' ? `Policy, ${o.r.n}` : o.kind === 'score' ? `Credit score, ${o.v}` : o.kind === 'bill' ? `${o.r.t === 'Income' ? 'Income' : 'Bill'}, ${o.r.n}, ${P(o.r.g)}${o.r.f && o.r.f !== 'Once' ? ' ' + EVERY[o.r.f] : ''}` : o.kind === 'sched' ? `${nice(o.was.n)}: ${schedSays(o)}` : `${cm(o.c)[2]} budget, ${P(o.g)}`;
 function review() {
   const l = q.filter(o => o.state !== 'sent');
-  const d = show(X_('Not in the workbook') + (l.length ? l.map(o => `<div class="card goal" style="margin-top:12px"><b>${esc(opName(o))}</b><p>${o.state === 'stuck' ? esc(o.msg || '') : cfg.write ? 'Goes in at the next sync' : 'Held on this ' + DEV}</p><div class="row" style="margin-top:8px;justify-content:flex-start">${o.state === 'stuck' ? `<button class="mini" data-retry="${o.id}">${o.kind === 'edit' ? 'Try again' : 'Send as new'}</button>` : ''}<button class="mini" data-drop="${o.id}">Remove</button></div></div>`).join('') : '<p class="empty">Everything is in the workbook.</p>'));
+  const d = show(X_('Not in the workbook') + (l.length ? l.map(o => `<div class="card goal" style="margin-top:12px"><b>${esc(opName(o))}</b><p>${o.state === 'stuck' ? esc(o.msg || '') : cfg.write ? 'Goes in at the next sync' : 'Held on this ' + DEV}</p><div class="row" style="margin-top:8px;justify-content:flex-start">${o.state === 'stuck' ? `<button class="mini" data-retry="${o.id}">${o.kind === 'edit' || o.kind === 'sched' ? 'Try again' : 'Send as new'}</button>` : ''}<button class="mini" data-drop="${o.id}">Remove</button></div></div>`).join('') : '<p class="empty">Everything is in the workbook.</p>'));
   d.querySelectorAll('[data-retry]').forEach(b => b.onclick = () => { const o = q.find(x => x.id === b.dataset.retry); if (o.kind !== 'edit') delete o.row; o.state = 'wait'; o.at = 0; saveQ(); draw(); review(); sync(); });
   d.querySelectorAll('[data-drop]').forEach(b => b.onclick = () => { const o = q.find(x => x.id === b.dataset.drop); if (o.busy) return; q = q.filter(x => x !== o); saveQ(); draw(); review(); });
 }
@@ -650,7 +721,7 @@ document.addEventListener('click', e => {
   else if (d.set === 'lock') setLock().then(() => { saveCfg(); h(); }); else if (d.set) { cfg[d.set] = !cfg[d.set]; saveCfg(); draw(); if (!M) h(); } else if (d.fl) { cfg.floor = Math.max(0, cfg.floor + +d.fl); saveCfg(); draw(); }
   else if (d.bm) { const m = +d.bm; bM = !m ? '' : bM ? addMonths(bM, m) : m > 0 ? addMonths(cur.ym, 1) : cur.ym; bills(); }
   else if ('safe' in d) safeInfo(); else if ('pol' in d) addPolicy(); else if (d.policy) policy(cur.policies[d.policy]); else if ('score' in d) addScore(); else if ('sign' in d) { add.neg = !add.neg; form(); }
-  else if ('back' in d) go(from); else if ('bill' in d) addBill(); else if ('stuck' in d) review(); else if ('ver' in d) versions(); else if ('link' in d) linkSetup(); else if ('reset' in d) confirmReset(); else if ('copy' in d) copy(`${cfg.client} https://docs.google.com/spreadsheets/d/${cfg.book}${cfg.link ? ' ' + linkText(cfg.link) : ''}`.trim(), 'Setup copied. Paste it into the client ID box.'); else if ('redir' in d) signInRedirect(cfg.client, cfg.write); else if ('sync' in d) tapSync();
+  else if ('back' in d) go(from); else if ('bill' in d) addBill(); else if ('plan' in d) plans(); else if (d.item) planItem(+d.item); else if ('done' in d) madeHere(); else if ('stuck' in d) review(); else if ('ver' in d) versions(); else if ('link' in d) linkSetup(); else if ('reset' in d) confirmReset(); else if ('copy' in d) copy(`${cfg.client} https://docs.google.com/spreadsheets/d/${cfg.book}${cfg.link ? ' ' + linkText(cfg.link) : ''}`.trim(), 'Setup copied. Paste it into the client ID box.'); else if ('redir' in d) signInRedirect(cfg.client, cfg.write); else if ('sync' in d) tapSync();
 });
 const tapSync = () => { if (cfg.demo) return toast('Sample data. Set up your workbook in Settings.'); if (!navigator.onLine) return toast('You’re offline. Entries stay on this ' + DEV + ' until you’re back.'); if (!signedIn() || cfg.write && !canWrite()) connect(); else sync(); };
 $('sync').onclick = tapSync;
@@ -742,6 +813,7 @@ async function start() {
   else {
     const s = await store.get('raw').catch(() => null); q = (await store.get('queue').catch(() => null)) || []; q.forEach(o => { delete o.busy; if (o.kind === 'amt') { o.to = { ...o.was, g: o.g, note: o.note }; o.kind = 'edit'; } });
     if (s?.raw) { raw = s.raw; rawAt = s.at; M = build(raw, T); }
+    done = (await store.get('done').catch(() => null)) || [];
     pass = pass || await store.get('pass').catch(() => null) || null;
   }
   if (!back.s) fS = Math.min(2, fR - 1); draw(); status(); setup(); view();

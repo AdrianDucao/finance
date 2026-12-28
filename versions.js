@@ -1,7 +1,13 @@
 // Every version, newest first. The app and CHANGELOG.md both come from this list:
 // add an entry here, then run `npm run changelog`.
 export const VERSIONS = [
-  { v: '1.15', d: '2026-12-28', commit: '', what: [
+  { v: '1.16', d: '2026-12-28', commit: '', what: [
+    "If two devices save at the same moment and one entry is overwritten, the app notices and sends it again.",
+    "Bills > Schedule: change the amount of a repeating bill or income from any date, or stop it.",
+    "Add bills and income that repeat, not only one-off bills.",
+    "Settings > Saved from this device: what the app changed, with the old values.",
+  ] },
+  { v: '1.15', d: '2026-12-28', commit: 'cfe325f', what: [
     "Always-on sync tells you when a pasted link is missing its key, and where to copy the right one.",
   ] },
   { v: '1.14', d: '2026-12-28', commit: '0bd5e18', what: [

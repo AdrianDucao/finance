@@ -31,6 +31,8 @@ First-time setup is in [SETUP.md](SETUP.md).
 - The With everyday figures are an estimate (`everyday` and `realistic` in `model.js`) and never change the scheduled ones. Home and Safe to spend use the scheduled ones only.
 - With always-on sync, requests go to an Apps Script web app in the owner's account instead of the Sheets API. It runs as the owner and is open to anyone who has its 256-bit key, so the link is as good as the workbook. It writes only to the five tabs the app writes to and refuses the login tabs. The key is made on the device and kept in its browser storage. If the app starts writing to another tab, the script needs updating too.
 - Forecasts up to 5 years: the workbook's Calendar is used through `ForecastEnd`; after that `later()` in model.js repeats the schedule by the Register's date rules. Card bills that far out count only their estimate.
+- Two devices can pick the same blank row if they save within a second or two of each other. The app keeps a list of its own saves (`done`), looks for each in the next fresh copies until it has been there for a minute (`lost()` in model.js), and sends an overwritten entry again. If it can't tell an overwrite from an edit, it asks.
+- Changing a repeating item's amount ends its Scheduled row the day before and adds a row with the same name from the new date, in one request.
 - A new policy writes only the yellow cells of the Policies tab. A new credit score adds a row to Credit Log, columns A to C.
 - The pass stays on the phone. The Face ID lock hides the screen; it doesn't encrypt the stored copy.
 - A push to `main` reaches phones by itself. The open app checks every 3 minutes and each time it comes to the front, then reloads only when nothing is open, being typed or being sent.
