@@ -27,6 +27,7 @@ First-time setup is in [SETUP.md](SETUP.md).
 - Ledger rows are never deleted. "Zero it out" sets the amount to 0 and keeps the old amount in Notes.
 - The Google pass lasts about an hour. When it runs low and nothing is open or being typed, the app goes to Google and straight back (`prompt=none`) for a new one. If Google shows a page instead, it stops trying after two goes, until the next sign-in by hand.
 - Every screen that names a lowest point uses `stretches` in `model.js`.
+- The With everyday figures are an estimate (`everyday` and `realistic` in `model.js`) and never change the scheduled ones. Home and Safe to spend use the scheduled ones only.
 - A new policy writes only the yellow cells of the Policies tab. A new credit score adds a row to Credit Log, columns A to C.
 - The pass stays on the phone. The Face ID lock hides the screen; it doesn't encrypt the stored copy.
 - A push to `main` reaches phones by itself. The open app checks every 3 minutes and each time it comes to the front, then reloads only when nothing is open, being typed or being sent.
