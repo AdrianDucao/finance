@@ -4,7 +4,7 @@ body{background:var(--bg)}
 #app{max-width:none;display:grid;grid-template-columns:248px minmax(0,1fr)}
 main{grid-column:2;grid-row:1;padding:20px clamp(16px,2.4vw,44px) 56px;scrollbar-width:thin;scrollbar-gutter:stable}
 main>section{max-width:1320px;margin:0 auto}
-button:not(:disabled):hover{opacity:.82}button.li:hover,button.kv:hover{opacity:1;background:light-dark(#f8f8fa,#1e1e22)}
+button:not(:disabled):hover{opacity:.82}button.li:hover,button.kv:hover{opacity:1;background:light-dark(#f3f3f6,#232328)}
 .bar,#s-home .bar{padding:0 4px;min-height:52px}#s-home>.bar{display:none}
 .desk,.grp,.card{min-width:0}
 
