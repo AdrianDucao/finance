@@ -2,7 +2,10 @@
 
 Newest first. Times are Manila. The code in brackets is the commit that holds each version. This file is made from `versions.js`.
 
-## 1.11 (2026-12-28)
+## 1.12 (2026-12-28)
+- In Safety net, an insurance policy opens to show its details: insurer, policy number, premium, dates, beneficiary, contacts and notes.
+
+## 1.11 (2026-12-28) [`e8ecc37`](https://github.com/AdrianDucao/finance/tree/e8ecc37)
 - Forecast has a With everyday view beside Scheduled only. It shows the exact tightest day, the days under your floor and every month with everyday spending counted.
 - The everyday estimate no longer counts things twice. It leaves out cash covered by your scheduled withdrawals and anything tagged to a scheduled item.
 - Everyday spending on cards now counts when the card's bill is due, not on the day of the purchase.

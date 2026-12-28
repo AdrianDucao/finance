@@ -200,3 +200,4 @@ a.x{color:inherit}
 #safe{margin-top:18px}#safe .n{font-size:22px;letter-spacing:-.04em}
 .mnav{display:flex;align-items:center;gap:8px;padding:12px 16px 0}.mnav b{flex:1;text-align:center;font-weight:600;font-size:17px}.mnav .x:last-of-type svg{transform:none}.mnav [data-bm="1"] svg{transform:scaleX(-1)}.mnav .x:disabled{opacity:.35;cursor:default}
 .kv span small{display:block;font-size:14px}.sec button+button{margin-left:12px}
+.txt{padding:16px 18px;font-size:15px;white-space:pre-line;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}#dlg .kv b{overflow-wrap:anywhere}

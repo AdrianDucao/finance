@@ -37,3 +37,7 @@ test('a credit score is a new Credit Log row', async () => {
   assert.deepEqual(f.row('Credit Log', 3, 3), [toSerial(T) + .5, 'me', 640]); assert.equal(f.bodies.length, 1); assert.deepEqual(build(await api.load(), T).score, { v: 640, d: T }); assert.equal(calc(M, [o]).score.v, 640);
 });
 test('an adjustment moves one balance, up or down', () => { const { M } = start(), b = calc(M, []).b['Blue Card'], at = g => calc(M, [{ kind: 'log', id: 'x', rows: [{ d: T, t: 'Adjustment', c: '', s: '', a: 'Blue Card', to: '', g, p: '' }] }]).b['Blue Card']; assert.ok(Math.abs(at(50) - b - 50) < .01 && Math.abs(at(-50) - b + 50) < .01); });
+test('a policy keeps its details, before and after it reaches the workbook', async () => {
+  const { M, api } = start(), o = { kind: 'pol', id: 'x', r: { ...r, ins: 'Insurer', no: 'A-1', end: '2027-06-20', ben: 'Sam\nCall 123', note: 'Hi' } }, pick = p => [p.ins, p.type, p.no, p.pay, p.f, p.start, p.end, p.ben, p.note];
+  const before = calc(M, [o]).policies.at(-1); await api.send(o, M, note); assert.deepEqual(pick(build(await api.load(), T).policies.at(-1)), pick(before));
+});
