@@ -1,7 +1,10 @@
 // Every version, newest first. The app and CHANGELOG.md both come from this list:
 // add an entry here, then run `npm run changelog`.
 export const VERSIONS = [
-  { v: '1.16', d: '2026-12-28', commit: '', what: [
+  { v: '1.17', d: '2026-12-28', commit: '', what: [
+    "Home shows what needs attention: bills due within 2 days, bills not marked as paid, and when your pool will go under your floor.",
+  ] },
+  { v: '1.16', d: '2026-12-28', commit: '65b7487', what: [
     "If two devices save at the same moment and one entry is overwritten, the app notices and sends it again.",
     "Bills > Schedule: change the amount of a repeating bill or income from any date, or stop it.",
     "Add bills and income that repeat, not only one-off bills.",

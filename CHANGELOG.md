@@ -2,7 +2,10 @@
 
 Newest first. Times are Manila. The code in brackets is the commit that holds each version. This file is made from `versions.js`.
 
-## 1.16 (2026-12-28)
+## 1.17 (2026-12-28)
+- Home shows what needs attention: bills due within 2 days, bills not marked as paid, and when your pool will go under your floor.
+
+## 1.16 (2026-12-28) [`65b7487`](https://github.com/AdrianDucao/finance/tree/65b7487)
 - If two devices save at the same moment and one entry is overwritten, the app notices and sends it again.
 - Bills > Schedule: change the amount of a repeating bill or income from any date, or stop it.
 - Add bills and income that repeat, not only one-off bills.

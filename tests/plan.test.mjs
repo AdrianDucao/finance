@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { client } from '../sheets.js';
-import { build, calc, lost, toSerial, forecast } from '../model.js';
+import { build, calc, lost, missed, toSerial, forecast } from '../model.js';
 import { sample } from '../sample.js';
 import { fakeSheets } from './fake.mjs';
 const T = '2026-06-14', note = async () => {}, start = () => { const f = fakeSheets(sample(T)); globalThis.fetch = f.fetch; return { f, api: client('book', 't'), M: build(sample(T), T) }; };
@@ -48,4 +48,11 @@ test('moved rows and identical entries aren’t mistaken for each other', async 
   const recs = [{ at: 1, op: a, had: [0] }, { at: 1, op: b, had: [0] }]; assert.equal(lost(build(await api.load(), T), recs, 2).again.length, 1);
   f.put('Ledger', b.row + 1, [toSerial(T), 'Expense', 'Groceries', 'Bus', 'Main Bank', '', 15, '', '']);
   assert.equal(lost(build(await api.load(), T), [{ at: 1, op: a, had: [0] }, { at: 1, op: b, had: [0] }], 2).again.length, 0);
+});
+test('a bill past its date is missed only while nothing carries its Plan ref', () => {
+  const raw = sample(T), k = raw.sched.findIndex(r => r[0] === 'Internet'); raw.ledger = raw.ledger.filter(r => r[7] !== 'Internet' || r[0] < toSerial('2026-06-01'));
+  const names = (rows, back) => missed(build(raw, T), rows, back).map(e => [e.n, e.d]), M = build(raw, T);
+  assert.deepEqual(names(M.ledger), [['Internet', '2026-06-08']]); assert.deepEqual(names(M.ledger, 3), []);
+  for (const d of ['2026-05-25', '2026-06-08', '2026-06-13']) assert.deepEqual(names([...M.ledger, { ...row('x', 0), d, p: 'Internet' }]), [], d);
+  raw.sched[k][5] = ''; assert.deepEqual(names(M.ledger), []);
 });

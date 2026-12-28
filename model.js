@@ -355,6 +355,15 @@ export function forecast(M, cur, n = 16) {
   return out;
 }
 
+// Bills due in the last `back` days with no Ledger entry carrying their Plan ref, paid early or late. The workbook drops
+// these from its Calendar once the date passes. Card bills stay there until paid, so they aren't checked here.
+export function missed(M, rows, back = 7) {
+  const paid = {}; for (const r of rows) if (r.p) (paid[key(r.p)] ??= []).push(r.d);
+  return later(M.sched.filter(s => s.t !== 'Income' && !s.stmt), plus(M.today, -back - 1), plus(M.today, -1))
+    .filter(({ s, d }) => !(paid[key(s.n)] || []).some(x => x >= plus(d, -s.win) && x <= M.today))
+    .map(({ s, d }) => ({ ...planned({ s, d }, M.kind(s)) })).sort((a, b) => a.d < b.d ? 1 : -1);
+}
+
 // What another device may have saved over. `done` holds this device's saves; each is looked for in every fresh copy
 // until it has been there for a minute. Returns the rows to send again and the ones a person should look at.
 export function lost(M, done, now) {
