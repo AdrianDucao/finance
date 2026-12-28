@@ -148,7 +148,7 @@ export function build(raw, today) {
     const s = M.sched[Math.floor((num(r[12]) - 1) / OCCURRENCES)] || { row: 0, n: str(r[3]), t: str(r[4]), c: str(r[5]), a: '', to: str(r[10]), g: Math.abs(g), win: 30 };
     M.events.push({ id: str(r[3]) + '|' + d + '|' + s.row, d, n: str(r[3]), g, type: str(r[4]), w: s.win, late: s.f === 'Once' ? 30 : 0, ...kind(s) });
   }
-  M.cards = M.sched.filter(s => s.stmt && s.to && s.first).map(s => ({ n: s.to, stmt: s.stmt, due: +s.first.slice(8) }));
+  M.cards = M.sched.filter(s => s.stmt && s.to && s.first).map(s => ({ n: s.to, stmt: s.stmt, due: +s.first.slice(8), est: s.g }));
   M.hist = (raw.hist || []).map(r => ({ m: toIso(r[0]).slice(0, 7), nw: r[17] })).filter(r => r.m && typeof r.nw === 'number');
   M.goals = (raw.funds || []).filter(r => r[0] && num(r[3]) && M.acct[r[2]] && num(r[3]) !== M.yearTarget).map(r => ({ n: str(r[0]), a: str(r[2]), g: num(r[3]), d: toIso(r[4]) }));
   M.wants = (raw.wants || []).filter(r => r[1] && num(r[2]) && !/bought|done|cancel/i.test(r[3])).map(r => ({ n: str(r[1]).trim(), g: num(r[2]) }));
@@ -162,14 +162,38 @@ export function build(raw, today) {
     if (r.t === 'Expense' && r.s && !r.p && r.g > 0 && M.acct[r.a]) { const q = seen[key(r.s)] ??= { s: r.s, c: r.c, a: r.a, k: 0 }; q.k++; }
   }
   M.quick = Object.values(seen).filter(q => q.k > 1).sort((a, b) => b.k - a.k).slice(0, 7);
-  // everyday spending: a year of the categories that the schedule doesn't cover
-  const day = M.expCats.filter(c => /grocer|food|eating|misc|subscr/i.test(c)), yr = plus(today, -365);
+  const yr = plus(today, -365);
   M.first = recent.length ? recent[recent.length - 1].d : today;
   const span = Math.max(30, Math.min(365, days(M.first, today))) / (365 / 12);
   const total = f => M.ledger.reduce((t, r) => t + (r.t === 'Expense' && r.d > yr && r.d <= today && f(r) ? r.g : 0), 0);
-  M.everyday = Math.round(total(r => day.includes(r.c)) / span / 100) * 100;
+  Object.assign(M, everyday(M));
   M.monthly = r2(total(() => true) / span);
   return M;
+}
+
+// Everyday spending the schedule doesn't already hold, for the "with everyday" view.
+// Left out, because the plan has it: items tagged to a live Plan ref, cash spending when cash withdrawals are
+// scheduled, and cards whose bill has an estimate. Accounts outside the pool never touch it.
+// everyday = a typical month (the median of the last 12 full ones, so one big purchase doesn't skew it).
+// byCard = the part charged to each card with an automatic bill, going by the last 90 days.
+export function everyday(M) {
+  const live = new Set(M.sched.filter(s => s.n && (s.g || s.stmt) && (s.f === 'Once' ? s.first >= M.today : !s.last || s.last >= M.today)).map(s => key(s.n)));
+  const drawn = M.sched.some(s => s.g && /withdraw/i.test(s.n) && live.has(key(s.n))), card = Object.fromEntries(M.cards.map(c => [c.n, c]));
+  const counts = r => {
+    const a = M.acct[r.a];
+    if (r.t !== 'Expense' || !a || r.d > M.today || !/grocer|food|eating|misc|subscr/i.test(r.c) || live.has(key(r.p))) return false;
+    return a.cls === 'Card' ? !card[a.n]?.est : a.pool && !(drawn && a.group === 'Cash');
+  };
+  const l = M.ledger.filter(counts), ym = M.today.slice(0, 7), sums = {};
+  for (const r of l) sums[r.d.slice(0, 7)] = (sums[r.d.slice(0, 7)] || 0) + r.g;
+  const v = Array.from({ length: 12 }, (_, i) => addMonths(ym, -1 - i)).filter(m => m > M.first.slice(0, 7)).map(m => sums[m] || 0).sort((a, b) => a - b), n = v.length;
+  const typical = n ? (v[Math.floor((n - 1) / 2)] + v[Math.ceil((n - 1) / 2)]) / 2 : sums[ym] || 0, month = Math.max(0, Math.round(typical / 100) * 100);
+  const from = {}, since = plus(M.today, -90);
+  for (const r of l) if (r.d > since) { const k = card[r.a] ? r.a : ''; from[k] = (from[k] || 0) + r.g; }
+  for (const k in from) from[k] = Math.max(0, from[k]);
+  const all = Object.values(from).reduce((t, x) => t + x, 0), byCard = {};
+  for (const k in from) if (k && from[k]) byCard[k] = month * from[k] / all;
+  return { everyday: month, byCard, cashPlanned: drawn };
 }
 
 // Unpaid scheduled items that an entry on this date could settle through its Plan ref, nearest first.
@@ -262,17 +286,34 @@ export function safe(st, today, floor, spent = 0) {
   return { day: Math.max(0, best.v), left: Math.floor(Math.max(0, best.v - Math.max(0, spent)) + 1e-9), by: best.x };
 }
 
+// The same list with everyday spending taken out, one line per day from today. Spending from the bank leaves the
+// pool that day. Card spending leaves when that card's bill is due, so it isn't counted before then.
+export function realistic(M, st) {
+  const per = 365 / 12, cards = Object.entries(M.byCard), bank = (M.everyday - cards.reduce((t, x) => t + x[1], 0)) / per, due = {}, o = [];
+  let gone = 0, d = M.today;
+  for (const x of st) for (; d <= x.to; d = plus(d, 1)) {
+    if (d > M.today) {
+      gone += bank + (due[d] || 0);
+      for (const [n, v] of cards) { const b = billDue(M, n, d); if (b > d) due[b] = (due[b] || 0) + v / per; else gone += v / per; }
+    }
+    o.push({ d, to: d, bal: r2(x.bal - gone), gone });
+  }
+  return o;
+}
+
 // Month-end projection, 16 months, from the same day-by-day list as the workbook's Calendar
 export function forecast(M, cur, n = 16) {
-  const ym = M.today.slice(0, 7), left = (monthDays(ym) - +M.today.slice(8)) / monthDays(ym), out = [];
-  let p = cur.pool;
+  const ym = M.today.slice(0, 7), out = [], ends = {};
+  for (const x of realistic(M, stretches(M, cur, n))) { const m = x.d.slice(0, 7), e = ends[m]; ends[m] = { gone: x.gone, bal: x.bal, low: e && e.low <= x.bal ? e.low : x.bal, lowD: e && e.low <= x.bal ? e.lowD : x.d }; }
+  let p = cur.pool, gone = 0;
   for (let i = 0; i < n; i++) {
     const m = addMonths(ym, i), l = cur.evs.filter(e => i ? e.d.slice(0, 7) === m : e.d.slice(0, 7) <= m), o = { m, open: p, low: p, lowD: i ? m + '-01' : M.today, inc: 0, bills: 0, saves: 0 };
     for (const e of l) {
       p = r2(p + e.g); if (p < o.low) { o.low = p; o.lowD = e.d < M.today ? M.today : e.d; }
       if (e.g > 0) o.inc += e.g; else if (e.type === 'Expense') o.bills -= e.g; else o.saves -= e.g;
     }
-    out.push({ ...o, inc: r2(o.inc), bills: r2(o.bills), saves: r2(o.saves), close: p, ev: r2(M.everyday * (i ? 1 : left)), day: r2(p - M.everyday * (i + left)) });
+    out.push({ ...o, inc: r2(o.inc), bills: r2(o.bills), saves: r2(o.saves), close: p, ev: r2(ends[m].gone - gone), day: ends[m].bal, dayLow: ends[m].low, dayLowD: ends[m].lowD });
+    gone = ends[m].gone;
   }
   return out;
 }

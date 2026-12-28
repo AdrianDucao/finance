@@ -2,7 +2,13 @@
 
 Newest first. Times are Manila. The code in brackets is the commit that holds each version. This file is made from `versions.js`.
 
-## 1.10 (2026-12-28)
+## 1.11 (2026-12-28)
+- Forecast has a With everyday view beside Scheduled only. It shows the exact tightest day, the days under your floor and every month with everyday spending counted.
+- The everyday estimate no longer counts things twice. It leaves out cash covered by your scheduled withdrawals and anything tagged to a scheduled item.
+- Everyday spending on cards now counts when the card's bill is due, not on the day of the purchase.
+- One unusually big month no longer raises the estimate. The scheduled figures are the same as before.
+
+## 1.10 (2026-12-28) [`1e1a5cc`](https://github.com/AdrianDucao/finance/tree/1e1a5cc)
 - Home shows what is safe to spend today without the pool going under your floor. Tap it to see why.
 - Home and Forecast now give the same tightest point, with its exact date. Home used to look only about 6 weeks ahead.
 - Forecast lists every stretch of days under your floor, and the lowest day of each month.

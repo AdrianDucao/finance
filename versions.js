@@ -1,7 +1,13 @@
 // Every version, newest first. The app and CHANGELOG.md both come from this list:
 // add an entry here, then run `npm run changelog`.
 export const VERSIONS = [
-  { v: '1.10', d: '2026-12-28', commit: '', what: [
+  { v: '1.11', d: '2026-12-28', commit: '', what: [
+    "Forecast has a With everyday view beside Scheduled only. It shows the exact tightest day, the days under your floor and every month with everyday spending counted.",
+    "The everyday estimate no longer counts things twice. It leaves out cash covered by your scheduled withdrawals and anything tagged to a scheduled item.",
+    "Everyday spending on cards now counts when the card's bill is due, not on the day of the purchase.",
+    "One unusually big month no longer raises the estimate. The scheduled figures are the same as before.",
+  ] },
+  { v: '1.10', d: '2026-12-28', commit: '1e1a5cc', what: [
     "Home shows what is safe to spend today without the pool going under your floor. Tap it to see why.",
     "Home and Forecast now give the same tightest point, with its exact date. Home used to look only about 6 weeks ahead.",
     "Forecast lists every stretch of days under your floor, and the lowest day of each month.",

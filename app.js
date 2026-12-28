@@ -1,4 +1,4 @@
-import { build, calc, forecast, stretches, tightest, dips, safe, POLICY_TYPES, toSerial, planRows, billDue, fits, edited, differs, needs, TYPES, r2, plus, days, addMonths, monthDays } from './model.js';
+import { build, calc, forecast, realistic, stretches, tightest, dips, safe, POLICY_TYPES, toSerial, planRows, billDue, fits, edited, differs, needs, TYPES, r2, plus, days, addMonths, monthDays } from './model.js';
 import { client, signIn, signInRedirect, loadGoogle, googleReady, returned, revoke, appUrl, ApiError } from './sheets.js';
 import * as store from './store.js';
 import { ic } from './icons.js';
@@ -27,7 +27,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const HOLD = 6000; // undo window before an entry is sent
 let cfg = { client: '', book: '', demo: false, write: false, hide: false, lock: '', floor: 5000 };
 let raw = null, rawAt = 0, M = null, q = [], pass = null, busy = false, problem = '', cur, line, filt = 'All', acctF = '', shown = 120, catF = '', monF = '', tt, pk = null, aseg = 'Cash';
-let add = { t: 'Expense', s: '', c: '', a: '', to: '' }, cfM = 11, fR = 6, fS = 2, wi = { n: '', g: 0, m: 0, k: 1 }, shock = [1, 0, 0], from = 'more';
+let add = { t: 'Expense', s: '', c: '', a: '', to: '' }, cfM = 11, fR = 6, fS = 2, fE = 0, wi = { n: '', g: 0, m: 0, k: 1 }, shock = [1, 0, 0], from = 'more';
 const saveCfg = () => localStorage.setItem('finance.cfg', JSON.stringify(cfg)), saveQ = () => cfg.demo ? Promise.resolve() : store.set('queue', q);
 const signedIn = () => pass && pass.until > Date.now();
 // Same screens everywhere. From 1000px wide the page gets a sidebar and roomier layouts (desk.css and the desktop part below).
@@ -202,7 +202,7 @@ function fdraw() {
   const x = X(fS + 1), v = $('fg'); v.setAttribute('viewBox', `0 0 ${w} ${h}`);
   v.innerHTML = `<defs><linearGradient id="gf" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ff5a1f" stop-opacity=".28"/><stop offset="1" stop-color="#ff5a1f" stop-opacity="0"/></linearGradient></defs><g font-size="13" fill="var(--mut)">${g}${m}</g><path d="${ln(a)}V${Y(0)}H${X(0)}z" fill="url(#gf)"/><path d="M54 ${Y(cfg.floor)}H${w - 20}" stroke="var(--hott)" stroke-width="1.3" stroke-dasharray="2 5" stroke-linecap="round"/><path d="M${x} 6V${h - 26}" stroke="var(--ink)" stroke-width="1.2"/><path d="${ln(b)}" fill="none" stroke="var(--ink)" stroke-width="2.6" stroke-dasharray="7 6" stroke-linecap="round"/><path d="${ln(a)}" fill="none" stroke="#ff5a1f" stroke-width="3.2" stroke-linecap="round"/><circle cx="${x}" cy="${Y(b[fS + 1])}" r="6.5" fill="var(--ink)" stroke="var(--bg)" stroke-width="3"/><circle cx="${x}" cy="${Y(a[fS + 1])}" r="7" fill="#ff5a1f" stroke="var(--bg)" stroke-width="3"/>`;
   const kv = (l, v, c = '') => `<div class="kv"><span>${l}</span><b class="${c}">${v}</b></div>`;
-  $('fm').innerHTML = head(mLong(s.m)) + card(kv('Starts with', P(s.open)) + kv('Income', (cfg.hide ? '' : '+') + P(s.inc), 'in') + kv('Bills', P(-s.bills || 0)) + kv('Savings and transfers', P(-s.saves || 0)) + kv('Ends with', P(s.close)) + kv('Lowest point, ' + sd(s.lowD), P(s.low), s.low < cfg.floor ? 'low' : '') + kv('Everyday spending, estimated', P(-s.ev || 0)));
+  $('fm').innerHTML = head(mLong(s.m)) + card(kv('Starts with', P(s.open)) + kv('Income', (cfg.hide ? '' : '+') + P(s.inc), 'in') + kv('Bills', P(-s.bills || 0)) + kv('Savings and transfers', P(-s.saves || 0)) + kv('Ends with', P(s.close)) + kv('Lowest point, ' + sd(s.lowD), P(s.low), s.low < cfg.floor ? 'low' : '') + kv('Everyday spending, estimated', P0(-s.ev || 0)));
 }
 const R_ = {
   accounts() {
@@ -215,8 +215,15 @@ const R_ = {
     return tot((net < 0 ? 'Overspent in ' : 'Left over in ') + LM[mi(m)], cents(Math.abs(net)), pct(net, inc[cfM]) + `Your target is ${target()}.`) + `<div class="mb">${inc.map((v, i) => `<button data-cm="${i}" aria-pressed="${i === cfM}" aria-label="${mLong(ms[i])}"><div><i style="height:${Math.max(0, v / mx * 100)}%"></i><i style="height:${Math.max(0, ex[i] / mx * 100)}%"></i></div>${MO[mi(ms[i])][0]}</button>`).join('')}</div><div class="card flow" style="margin-top:14px"><div><span><u></u>Income</span><span>${P(inc[cfM])}</span></div><div style="margin:0"><span><u class="o"></u>Spending</span><span>${P(ex[cfM])}</span></div></div>` + head('Where it went') + card(l.map(([c, v, p]) => li(tile(cm(c)), cm(c)[2], prog(v / l[0][1] * 100), P(v), v === p ? 'Same as ' + MO[mi(pm)] : P0(Math.abs(v - p)) + (v > p ? ' more' : ' less'))).join(''));
   },
   forecast() {
-    const f = FC(), neg = f.find(x => x.day < 0), t = f[11 - mi(T)];
-    return `<div id="fh"></div><div><svg id="fg" class="ar" role="img" aria-label="Projected spending pool at each month end, scheduled items only and with everyday spending"></svg></div>` + seg(['3 months', '6 months', '1 year', 'All'], [3, 6, 12, 16].indexOf(fR), 'fr') + `<div class="two" style="padding-top:16px"><div class="st"><small>Tightest, scheduled only</small>${P(tight.bal)}<small>${dOn(tight)}, ${P0(Math.abs(tight.bal - cfg.floor))} ${tight.bal < cfg.floor ? 'below' : 'above'} floor</small></div><div class="st"><small>With everyday spending</small>${neg ? '<span class="low">Below zero</span>' : 'Above zero'}<small>${neg ? 'by the end of ' + mLong(neg.m) : 'all 16 months'}</small></div></div><div id="fm"></div><div class="say">Everyday spending is an estimate: about ${P0(M.everyday)} a month for groceries, eating out, miscellaneous and subscriptions, your average over the past year. The truth is probably between the two lines.</div>` + tightList() + (M.yearTarget ? head('Year-end target') + `<div class="card flow"><div><span>Projected Dec 31, scheduled only</span><span>${P(t.close)}</span></div>${prog(t.close / M.yearTarget * 100, 1)}<div style="margin:12px 0 0"><span>Target</span><span>${P(M.yearTarget)}</span></div></div>` : '') + head('Month by month') + '<p class="lab" style="padding-top:0">Scheduled only, then with everyday spending</p>' + card(f.map((x, j) => `<button class="kv" data-fm="${j}"><span>${mLong(x.m)}<small class="${x.low < cfg.floor ? 'low' : ''}">Low ${P(x.low)}, ${sd(x.lowD)}</small></span><b>${P(x.close)}<small class="${x.day < 0 ? 'low' : ''}">${P(x.day)}</small></b></button>`).join(''));
+    const f = FC(), rl = realistic(M, st), rt = tightest(rl), t = f[11 - mi(T)], below = v => `${P0(Math.abs(v - cfg.floor))} ${v < cfg.floor ? 'below' : 'above'} floor`;
+    const cards = sum(Object.values(M.byCard)), low = x => fE ? [x.dayLow, x.dayLowD] : [x.low, x.lowD];
+    return `<div id="fh"></div><div><svg id="fg" class="ar" role="img" aria-label="Projected spending pool at each month end, scheduled items only and with everyday spending"></svg></div>` + seg(['3 months', '6 months', '1 year', 'All'], [3, 6, 12, 16].indexOf(fR), 'fr')
+      + `<div class="two" style="padding-top:16px"><div class="st"><small>Tightest, scheduled only</small>${P(tight.bal)}<small>${dOn(tight)}, ${below(tight.bal)}</small></div><div class="st"><small>Tightest, with everyday</small><span class="${rt.bal < cfg.floor ? 'low' : ''}">${P0(rt.bal)}</span><small>${sd(rt.d)}, ${below(rt.bal)}</small></div></div><div id="fm"></div>`
+      + head('Show days and months') + seg(['Scheduled only', 'With everyday'], fE, 'fe')
+      + (fE ? `<div class="say">An estimate: about ${P0(M.everyday)} in a typical month for groceries, eating out, miscellaneous and subscriptions that aren’t in your schedule.${cards >= 1 ? ` About ${P0(cards)} of it goes on cards, so it counts when each bill is due.` : ''}${M.cashPlanned ? ' Cash spending isn’t added, because your scheduled withdrawals cover it.' : ''}</div>` : '')
+      + tightList(fE ? rl : st, fE)
+      + (M.yearTarget ? head('Year-end target') + `<div class="card flow"><div><span>Projected Dec 31, ${fE ? 'with everyday' : 'scheduled only'}</span><span>${fE ? P0(t.day) : P(t.close)}</span></div>${prog(Math.max(0, (fE ? t.day : t.close) / M.yearTarget * 100), 1)}<div style="margin:12px 0 0"><span>Target</span><span>${P(M.yearTarget)}</span></div></div>` : '')
+      + head('Month by month') + card(f.map((x, j) => { const [l, d] = low(x), v = fE ? x.day : x.close, p = fE ? P0 : P; return `<button class="kv" data-fm="${j}"><span>${mLong(x.m)}<small class="${l < cfg.floor ? 'low' : ''}">Low ${p(l)}, ${sd(d)}</small></span><b class="${v < 0 ? 'low' : ''}">${p(v)}</b></button>`; }).join(''));
   },
   budget() {
     const l = catsOf(cur.ym).map(c => [c, cur.cat(c, cur.ym), cur.budget[c] || 0]), on = l.filter(x => x[2] > 0).sort((a, b) => b[1] / b[2] - a[1] / a[2]), no = l.filter(x => !x[2] && x[1] > 0).sort((a, b) => b[1] - a[1]), b = sum(on.map(x => x[2])), s = cur.exp(cur.ym), d = r2(b - s), mn = LM[mi(T)];
@@ -291,10 +298,10 @@ function safeInfo() {
     + `<div class="say ${low ? 'w' : ''}">${low ? `With nothing extra spent, bills you’ve planned take the pool ${P(r2(cfg.floor - tight.bal))} under your floor by ${sd(tight.d)}. Anything unplanned you spend before then makes that gap bigger.` : `This is the most you could spend every day and still have ${P0(cfg.floor)} left. What limits it is ${sd(s.by.d)}, when the plan leaves ${P(s.by.bal)}.`}</div>`
     + (near && near.left > s.left ? `<div class="say">Looking only as far as your next pay on ${sd(pay.d)}, it would be ${P0(near.left)} today. That ignores ${low ? 'the shortfall after it' : 'tighter days after it'}.</div>` : '') + '<div class="lab">Counts scheduled items only. Cash withdrawals in your schedule are already set aside.</div>');
 }
-function tightList() {
-  const l = dips(st, cfg.floor), rng = x => sd(x.from) + (x.to > x.from ? ' to ' + sd(x.to) : ''), back = x => { const e = cur.evs.find(e => e.d === plus(x.to, 1) && e.g > 0); return e ? `, until ${esc(nice(e.n))}` : ''; };
-  return l.length ? head(`Days under your ${P0(cfg.floor)} floor`) + card(l.map(x => li(tile(['cal', 'a']), rng(x), `Lowest on ${sd(x.on)}${back(x)}`, `<span class="low">${P(x.low)}</span>`)).join(''))
-    : head('Tightest day') + card(li(tile(['cal', 'c']), dOn(tight), `Never under your ${P0(cfg.floor)} floor`, P(tight.bal)));
+function tightList(list = st, ev = 0) {
+  const l = dips(list, cfg.floor), p = ev ? P0 : P, at = tightest(list), rng = x => sd(x.from) + (x.to > x.from ? ' to ' + sd(x.to) : ''), back = x => { const e = cur.evs.find(e => e.d === plus(x.to, 1) && e.g > 0); return e ? `, until ${esc(nice(e.n))}` : ''; };
+  return l.length ? head(`Days under your ${P0(cfg.floor)} floor`) + card(l.map(x => li(tile(['cal', 'a']), rng(x), `Lowest on ${sd(x.on)}${back(x)}`, `<span class="low">${p(x.low)}</span>`)).join(''))
+    : head('Tightest day') + card(li(tile(['cal', 'c']), dOn(at), `Never under your ${P0(cfg.floor)} floor`, p(at.bal)));
 }
 
 /* ---------- bills by month ---------- */
@@ -597,7 +604,7 @@ document.addEventListener('click', e => {
   else if (d.acct) { acctF = d.acct; filt = 'All'; catF = monF = ''; shown = 120; $('q').value = ''; ledger(); go('ledger'); } else if (d.go) go(d.go); else if (d.as) { aseg = d.as; accts(); } else if (d.f) { filt = d.f; shown = 120; ledger(); } else if (d.clear) { acctF = catF = monF = ''; filt = 'All'; $('q').value = ''; ledger(); } else if ('more' in d) { shown += 300; ledger(); }
   else if (d.day) { document.querySelectorAll('#days button').forEach(x => x.setAttribute('aria-pressed', x === b)); $('d' + d.day).scrollIntoView({ behavior: still(), block: 'start' }); }
   else if (d.q) { const x = M.quick[d.q]; $('desc').value = x.s; add.c = x.c; add.a = x.a; setType('Expense'); }
-  else if (d.cm) { cfM = +d.cm; h(); } else if (d.fr) { fR = [3, 6, 12, 16][d.fr]; h(); } else if (d.fm) { fS = +d.fm; if (fS >= fR) fR = [3, 6, 12, 16].find(x => x > fS); h(); $('main').scrollTo({ top: 0, behavior: still() }); } else if (d.bud) setBud(d.bud);
+  else if (d.cm) { cfM = +d.cm; h(); } else if (d.fr) { fR = [3, 6, 12, 16][d.fr]; h(); } else if (d.fe) { fE = +d.fe; h(); } else if (d.fm) { fS = +d.fm; if (fS >= fR) fR = [3, 6, 12, 16].find(x => x > fS); h(); $('main').scrollTo({ top: 0, behavior: still() }); } else if (d.bud) setBud(d.bud);
   else if (d.want) { const w = M.wants[d.want]; wi = { ...wi, n: w.n, g: w.g }; if (location.hash === '#whatif') h(); else go('whatif'); } else if (d.wm) { wi.m = +d.wm; h(); } else if (d.wk) { wi.k = [1, 3, 6, 12][d.wk]; h(); } else if (d.sh) { shock[d.sh] ^= 1; h(); }
   else if (d.fund) { const c = busyFirst(names('Cash')).filter(n => n !== d.fund); openAdd({ t: 'Transfer', to: d.fund, a: c[0] }); }
   else if (d.set === 'write') { if (cfg.write) { cfg.write = false; saveCfg(); draw(); h(); toast('The app won’t change your workbook'); if (pass?.write) { revoke(pass.token); pass = null; store.del('pass'); status(); } } else turnOnWrite(); }
