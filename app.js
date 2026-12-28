@@ -1,4 +1,4 @@
-import { build, calc, later, lost, forecast, realistic, stretches, tightest, dips, safe, POLICY_TYPES, toSerial, planRows, billDue, fits, edited, differs, needs, TYPES, r2, plus, days, addMonths, monthDays } from './model.js';
+import { build, calc, later, lost, missed, forecast, realistic, stretches, tightest, dips, safe, POLICY_TYPES, toSerial, planRows, billDue, fits, edited, differs, needs, TYPES, r2, plus, days, addMonths, monthDays } from './model.js';
 import { client, signIn, signInRedirect, loadGoogle, googleReady, returned, revoke, appUrl, ApiError } from './sheets.js';
 import { newKey, parseLink, linkText, script } from './link.js';
 import * as store from './store.js';
@@ -172,7 +172,7 @@ function draw() {
   const inc = cur.inc(cur.ym), exp = cur.exp(cur.ym), m = Math.max(inc, exp, 1), lf = r2(inc - exp);
   $('flow').innerHTML = `<div><span>Income</span><span>${P(inc)}</span></div><i style="width:${Math.max(0, inc / m * 100)}%"></i><div><span>Spending</span><span>${P(exp)}</span></div><i style="width:${Math.max(0, exp / m * 100)}%"></i><p><span>${lf < 0 ? 'Overspent' : 'Left over'}</span><strong>${P(Math.abs(lf))}</strong></p>`;
   if (wide()) homeDesk();
-  bills(); safeCard(); ledger(); hub(); const h = location.hash.slice(1); if (PG[h]) page(h);
+  bills(); safeCard(); heads(); ledger(); hub(); const h = location.hash.slice(1); if (PG[h]) page(h);
 }
 const allRows = () => { const z = cur.over; return cur.rows.slice().reverse().concat(M.recent.map(r => ({ ...r, id: 'r' + r.row, ...(z[r.row] || {}) }))).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0); };
 function ledger() {
@@ -313,6 +313,23 @@ function page(p) {
 const dOn = x => sd(x.d) + (x.to > x.d && days(x.d, x.to) < 60 ? ' to ' + sd(x.to) : '');
 const spentToday = () => sum(allRows().filter(r => r.d === T && r.t === 'Expense' && !r.p && !r.ev && M.acct[r.a]?.pool).map(r => r.g));
 const nextPay = () => cur.evs.find(e => e.d > T && e.k === 'inc' && /pay|salary/i.test(e.c)) || cur.evs.find(e => e.d > T && e.k === 'inc');
+// What needs attention when the app opens: bills due within 2 days, bills not marked as paid, and the pool going under the floor
+const SOON = 2, overdue = () => missed(M, allRows()).filter(e => !(cfg.seen || []).includes(e.id));
+function heads() {
+  const due = cur.evs.filter(e => e.g < 0 && e.d <= plus(T, SOON)), late = overdue(), low = dips(st, cfg.floor)[0], when = e => e.d < T ? 'Was due ' + sd(e.d) : e.d === T ? 'Due today' : e.d === plus(T, 1) ? 'Due tomorrow' : 'Due ' + sd(e.d);
+  const rows = [
+    ...(low && days(T, low.from) <= 60 ? [li(tile(['shield', 'a']), low.from === T ? `Under your ${P0(cfg.floor)} floor now` : `Under your ${P0(cfg.floor)} floor on ${sd(low.from)}`, `Lowest on ${sd(low.on)}, scheduled items only`, `<span class="low">${P(low.low)}</span>`, '', 'data-go="forecast"')] : []),
+    ...late.map(e => li(tile(em(e)), nice(e.n), `<span class="low">Due ${sd(e.d)}, not marked as paid</span>`, P(-e.g), '', `data-late="${esc(e.id)}"`)),
+    ...due.map(e => li(tile(em(e)), nice(e.n), when(e), P(-e.g), '', `data-ev="${esc(e.id)}"`)),
+  ], more = rows.length - 4;
+  $('heads').innerHTML = rows.length ? head('Needs attention') + card(rows.slice(0, more > 1 ? 4 : 5).join('') + (more > 1 ? li('', `${more} more`, '', 'See bills', '', 'data-go="bills"') : '')) : '';
+}
+function lateBill(id) {
+  const e = overdue().find(x => x.id === id); if (!e) return;
+  show(X_() + `<div class="mid" style="margin-top:-30px">${tile(em(e))}<h2>${esc(nice(e.n))}</h2><p>${P(-e.g)}, was due ${sd(e.d)}</p></div><div class="say">No Ledger entry has this Plan ref for that date. If you paid it, open the entry in Ledger and set its Plan ref to “${esc(e.n)}”. If you haven’t, it’s no longer counted in your forecast.</div><button class="go o" id="lb">Open Ledger</button><button class="go s" id="ld">Stop reminding me</button>`);
+  $('lb').onclick = () => { $('dlg').close(); go('ledger'); };
+  $('ld').onclick = () => { cfg.seen = [...(cfg.seen || []), id].slice(-50); saveCfg(); $('dlg').close(); draw(); };
+}
 function safeCard() {
   const s = safe(st, T, cfg.floor, spentToday()), low = dips(st, cfg.floor)[0];
   $('safe').innerHTML = `<button class="li" data-safe>${tile(['shield', s.left ? 'c' : 'a'])}<div class="g"><b>Safe to spend today</b><small>${low ? 'Planned bills already go under your floor on ' + sd(low.from) : `Every day, staying above ${P0(cfg.floor)}`}</small></div><div class="n ${s.left ? '' : 'low'}">${P0(s.left)}</div></button>`;
@@ -721,7 +738,7 @@ document.addEventListener('click', e => {
   else if (d.set === 'lock') setLock().then(() => { saveCfg(); h(); }); else if (d.set) { cfg[d.set] = !cfg[d.set]; saveCfg(); draw(); if (!M) h(); } else if (d.fl) { cfg.floor = Math.max(0, cfg.floor + +d.fl); saveCfg(); draw(); }
   else if (d.bm) { const m = +d.bm; bM = !m ? '' : bM ? addMonths(bM, m) : m > 0 ? addMonths(cur.ym, 1) : cur.ym; bills(); }
   else if ('safe' in d) safeInfo(); else if ('pol' in d) addPolicy(); else if (d.policy) policy(cur.policies[d.policy]); else if ('score' in d) addScore(); else if ('sign' in d) { add.neg = !add.neg; form(); }
-  else if ('back' in d) go(from); else if ('bill' in d) addBill(); else if ('plan' in d) plans(); else if (d.item) planItem(+d.item); else if ('done' in d) madeHere(); else if ('stuck' in d) review(); else if ('ver' in d) versions(); else if ('link' in d) linkSetup(); else if ('reset' in d) confirmReset(); else if ('copy' in d) copy(`${cfg.client} https://docs.google.com/spreadsheets/d/${cfg.book}${cfg.link ? ' ' + linkText(cfg.link) : ''}`.trim(), 'Setup copied. Paste it into the client ID box.'); else if ('redir' in d) signInRedirect(cfg.client, cfg.write); else if ('sync' in d) tapSync();
+  else if ('back' in d) go(from); else if ('bill' in d) addBill(); else if ('plan' in d) plans(); else if (d.item) planItem(+d.item); else if ('done' in d) madeHere(); else if (d.late) lateBill(d.late); else if ('stuck' in d) review(); else if ('ver' in d) versions(); else if ('link' in d) linkSetup(); else if ('reset' in d) confirmReset(); else if ('copy' in d) copy(`${cfg.client} https://docs.google.com/spreadsheets/d/${cfg.book}${cfg.link ? ' ' + linkText(cfg.link) : ''}`.trim(), 'Setup copied. Paste it into the client ID box.'); else if ('redir' in d) signInRedirect(cfg.client, cfg.write); else if ('sync' in d) tapSync();
 });
 const tapSync = () => { if (cfg.demo) return toast('Sample data. Set up your workbook in Settings.'); if (!navigator.onLine) return toast('You’re offline. Entries stay on this ' + DEV + ' until you’re back.'); if (!signedIn() || cfg.write && !canWrite()) connect(); else sync(); };
 $('sync').onclick = tapSync;
