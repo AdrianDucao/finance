@@ -2,7 +2,16 @@
 
 Newest first. Times are Manila. The code in brackets is the commit that holds each version. This file is made from `versions.js`.
 
-## 1.9 (2026-12-25)
+## 1.10 (2026-12-28)
+- Home shows what is safe to spend today without the pool going under your floor. Tap it to see why.
+- Home and Forecast now give the same tightest point, with its exact date. Home used to look only about 6 weeks ahead.
+- Forecast lists every stretch of days under your floor, and the lowest day of each month.
+- Bills can move between months. Past months show the planned items you logged.
+- Add an entry has Adjustment, up or down, for any account.
+- Safety net can add an insurance policy and a new credit score.
+- Syncs and signs in to Google by itself, as long as the browser stays signed in to Google.
+
+## 1.9 (2026-12-25) [`76d5198`](https://github.com/AdrianDucao/finance/tree/76d5198)
 - Works on a laptop or desktop computer at the same address, with a sidebar and wider screens. The iPhone layout is the same as before.
 - On a computer, Bills is a calendar with the pool at the end of each day, and Ledger is a table you can filter by month, category and account.
 - On a computer, press N to add an entry and / to search the ledger.

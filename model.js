@@ -15,6 +15,7 @@ export const RANGES = {
   pol: 'Policies!A5:P40',
   credit: "'Credit Log'!A2:C1000",
 };
+export const POL_FIRST = 5, POL_LAST = 34, CRED_FIRST = 2, CRED_LAST = 1000;
 export const LEDGER_FIRST = 6, LEDGER_LAST = 30001, SCHED_FIRST = 6, SCHED_LAST = 105, BLOG_FIRST = 6, BLOG_LAST = 605;
 const OCCURRENCES = 110; // Register lines per Scheduled row
 
@@ -152,8 +153,9 @@ export function build(raw, today) {
   M.goals = (raw.funds || []).filter(r => r[0] && num(r[3]) && M.acct[r[2]] && num(r[3]) !== M.yearTarget).map(r => ({ n: str(r[0]), a: str(r[2]), g: num(r[3]), d: toIso(r[4]) }));
   M.wants = (raw.wants || []).filter(r => r[1] && num(r[2]) && !/bought|done|cancel/i.test(r[3])).map(r => ({ n: str(r[1]).trim(), g: num(r[2]) }));
   M.policies = (raw.pol || []).filter(r => r[0] && r[0] !== 'Policy').map(r => ({ n: str(r[0]), cover: num(r[5]), prem: num(r[8]), from: str(r[9]), next: toIso(r[10]) }));
-  const sc = (raw.credit || []).filter(r => typeof r[2] === 'number');
-  M.score = sc.length ? { v: sc[sc.length - 1][2], d: toIso(sc[sc.length - 1][0]) } : null;
+  const sc = (raw.credit || []).filter(r => typeof r[2] === 'number').reduce((a, r) => a && num(a[0]) > num(r[0]) ? a : r, null);
+  M.score = sc ? { v: sc[2], d: toIso(sc[0]) } : null;
+  M.creditUser = str((raw.credit || []).findLast(r => r[1])?.[1]);
   const seen = {}, since = plus(today, -60);
   for (const r of recent) {
     if (r.d < since) break;
@@ -189,6 +191,7 @@ export function billDue(M, card, d) {
 // Workbook numbers plus entries that haven't come back from the workbook yet
 export function calc(M, queue) {
   const b = Object.fromEntries(M.accounts.map(a => [a.n, a.bal]));
+  const policies = [...M.policies]; let score = M.score;
   const ym = M.today.slice(0, 7), rows = [], budget = { ...M.budget }, budgetNext = { ...M.budgetNext }, cats = {}, over = {}, extra = [], done = new Set();
   const inc = {}, exp = {};
   const add = (r, k = 1) => {
@@ -208,12 +211,15 @@ export function calc(M, queue) {
       }
     }
     if (op.kind === 'bill') extra.push({ id: op.id, d: op.r.d, n: op.r.n, g: -op.r.g, type: 'Expense', w: 30, k: 'exp', a: op.r.a, c: op.r.c, to: '', i: 0, op: op.id });
+    if (op.kind === 'pol') policies.push({ n: op.r.n, cover: op.r.cover, prem: r2(op.r.prem * (PER_YEAR[op.r.f] || 0)), from: op.r.a, next: op.r.start > M.today ? op.r.start : '', op: op.id });
+    if (op.kind === 'score' && (!score || op.d >= score.d)) score = { v: op.v, d: op.d };
     if (op.kind === 'bud') { budgetNext[op.c] = op.g; if (op.d <= ym + '-01') budget[op.c] = op.g; }
   }
   const pool = r2(M.accounts.reduce((s, a) => s + (a.pool ? b[a.n] : 0), 0));
   let p = pool;
   const evs = M.events.concat(extra).filter(e => !done.has(e.id)).sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : (y.g > 0) - (x.g > 0)).map(e => ({ ...e, after: p = r2(p + e.g) }));
   return {
+    policies, score,
     b, rows, over, budget, budgetNext, evs, pool, ym,
     nw: r2(M.accounts.reduce((s, a) => s + (a.cls === 'Ext' ? 0 : b[a.n]), 0)),
     inc: m => r2((M.inc[m] || 0) + (inc[m] || 0)),
@@ -222,14 +228,48 @@ export function calc(M, queue) {
   };
 }
 
+export const PER_YEAR = { Monthly: 12, Quarterly: 4, 'Semi-annual': 2, Annual: 1, Single: 0 };
+export const POLICY_TYPES = ['Term life', 'Whole life', 'VUL / investment-linked', 'Accident', 'Health / HMO', 'Critical illness', 'Credit life', 'Property / fire', 'Vehicle', 'Pre-need / education', 'Other'];
+
+// The planned pool as stretches of days with the same balance, today through the end of the forecast.
+// Every screen that names a lowest point uses this list, so they can't disagree.
+export function stretches(M, cur, n = 16) {
+  const end = plus(addMonths(M.today.slice(0, 7), n) + '-01', -1), o = [{ d: M.today, bal: cur.pool }];
+  for (const e of cur.evs) {
+    if (e.d > end) break;
+    const d = e.d < M.today ? M.today : e.d, l = o[o.length - 1];
+    if (l.d === d) l.bal = e.after; else o.push({ d, bal: e.after });
+  }
+  o.forEach((x, i) => x.to = o[i + 1] ? plus(o[i + 1].d, -1) : end);
+  return o;
+}
+export const tightest = st => st.reduce((a, x) => x.bal < a.bal ? x : a);
+// Each run of days under the floor: first day, last day, and its lowest point
+export function dips(st, floor) {
+  const o = []; let run = null;
+  for (const x of st) {
+    if (x.bal >= floor) { run = null; continue; }
+    if (!run) o.push(run = { from: x.d, low: x.bal, on: x.d });
+    run.to = x.to; if (x.bal < run.low) { run.low = x.bal; run.on = x.d; }
+  }
+  return o;
+}
+// The most that can be spent every day, starting today, without the planned pool going under the floor.
+// `spent` is what already went out today on things that weren't planned; it counts against today's share.
+export function safe(st, today, floor, spent = 0) {
+  let best = null;
+  for (const x of st) { const v = (x.bal + spent - floor) / (days(today, x.to) + 1); if (!best || v < best.v) best = { v, x }; }
+  return { day: Math.max(0, best.v), left: Math.floor(Math.max(0, best.v - Math.max(0, spent)) + 1e-9), by: best.x };
+}
+
 // Month-end projection, 16 months, from the same day-by-day list as the workbook's Calendar
 export function forecast(M, cur, n = 16) {
   const ym = M.today.slice(0, 7), left = (monthDays(ym) - +M.today.slice(8)) / monthDays(ym), out = [];
   let p = cur.pool;
   for (let i = 0; i < n; i++) {
-    const m = addMonths(ym, i), l = cur.evs.filter(e => i ? e.d.slice(0, 7) === m : e.d.slice(0, 7) <= m), o = { m, open: p, low: p, inc: 0, bills: 0, saves: 0 };
+    const m = addMonths(ym, i), l = cur.evs.filter(e => i ? e.d.slice(0, 7) === m : e.d.slice(0, 7) <= m), o = { m, open: p, low: p, lowD: i ? m + '-01' : M.today, inc: 0, bills: 0, saves: 0 };
     for (const e of l) {
-      p = r2(p + e.g); o.low = Math.min(o.low, p);
+      p = r2(p + e.g); if (p < o.low) { o.low = p; o.lowD = e.d < M.today ? M.today : e.d; }
       if (e.g > 0) o.inc += e.g; else if (e.type === 'Expense') o.bills -= e.g; else o.saves -= e.g;
     }
     out.push({ ...o, inc: r2(o.inc), bills: r2(o.bills), saves: r2(o.saves), close: p, ev: r2(M.everyday * (i ? 1 : left)), day: r2(p - M.everyday * (i + left)) });

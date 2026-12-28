@@ -25,7 +25,10 @@ First-time setup is in [SETUP.md](SETUP.md).
 - The target row is saved on the phone before writing. If the reply is lost, the retry looks at that row first, so an entry isn't added twice. If the row holds something else, the app stops and asks.
 - Editing an entry writes only the cells that changed. The app reads the row first, and if it no longer holds what was on screen (edited, sorted or moved), nothing is written and the app asks for a check. A new date keeps the original one in Notes.
 - Ledger rows are never deleted. "Zero it out" sets the amount to 0 and keeps the old amount in Notes.
-- The Google pass lasts about an hour and stays on the phone. The Face ID lock hides the screen; it doesn't encrypt the stored copy.
+- The Google pass lasts about an hour. When it runs low and nothing is open or being typed, the app goes to Google and straight back (`prompt=none`) for a new one. If Google shows a page instead, it stops trying after two goes, until the next sign-in by hand.
+- Every screen that names a lowest point uses `stretches` in `model.js`.
+- A new policy writes only the yellow cells of the Policies tab. A new credit score adds a row to Credit Log, columns A to C.
+- The pass stays on the phone. The Face ID lock hides the screen; it doesn't encrypt the stored copy.
 - A push to `main` reaches phones by itself. The open app checks every 3 minutes and each time it comes to the front, then reloads only when nothing is open, being typed or being sent.
 - Every site under the same `github.io` address shares browser storage, so don't host code you don't trust there.
 

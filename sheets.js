@@ -1,5 +1,5 @@
 // Google sign-in and every call to the Sheets API.
-import { RANGES, toSerial, entry, differs, FIELDS, LEDGER_FIRST, LEDGER_LAST, SCHED_FIRST, SCHED_LAST, BLOG_FIRST, BLOG_LAST } from './model.js';
+import { RANGES, toSerial, entry, differs, FIELDS, LEDGER_FIRST, LEDGER_LAST, SCHED_FIRST, SCHED_LAST, BLOG_FIRST, BLOG_LAST, POL_FIRST, POL_LAST, CRED_FIRST, CRED_LAST } from './model.js';
 
 const API = 'https://sheets.googleapis.com/v4/spreadsheets/';
 const RW = 'https://www.googleapis.com/auth/spreadsheets', RO = RW + '.readonly';
@@ -29,10 +29,12 @@ export const signIn = (clientId, write) => new Promise((ok, no) => {
 });
 // Fallback: leave the page for Google and come back. For phones where the window can't report back.
 export const appUrl = () => location.origin + location.pathname.replace(/index\.html$/, '');
-export function signInRedirect(clientId, write) {
+// `silent` asks Google to answer without showing anything. It works while the browser is signed in to Google and
+// access was allowed before; otherwise Google comes straight back with an error.
+export function signInRedirect(clientId, write, silent = false, hint = '') {
   const state = [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join('');
-  localStorage.setItem('finance.state', JSON.stringify({ state, at: Date.now() }));
-  location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: clientId, redirect_uri: appUrl(), response_type: 'token', scope: write ? RW : RO, state }));
+  localStorage.setItem('finance.state', JSON.stringify({ state, at: Date.now(), silent }));
+  location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: clientId, redirect_uri: appUrl(), response_type: 'token', scope: write ? RW : RO, state, ...(silent ? { prompt: 'none' } : {}), ...(hint ? { login_hint: hint } : {}) }));
 }
 export function returned() {
   const h = new URLSearchParams(location.hash.slice(1));
@@ -42,6 +44,7 @@ export function returned() {
   try { was = JSON.parse(localStorage.getItem('finance.state')) || {}; } catch { /* treated as a mismatch */ }
   localStorage.removeItem('finance.state');
   if (!was.state || was.state !== h.get('state') || Date.now() - was.at > 9e5) throw new ApiError('auth', 'That sign-in didn’t start here. Try again.');
+  if (h.has('error') && was.silent) throw new ApiError('silent', h.get('error'));
   if (h.has('error')) throw new ApiError('auth', 'Sign-in was cancelled.');
   return passFrom(Object.fromEntries(h));
 }
@@ -98,6 +101,20 @@ export function client(id, token) {
     async send(op, M, note) {
       if (op.kind === 'log') return append(op, op.rows.map(led), 'Ledger', 'I', LEDGER_FIRST, LEDGER_LAST, M.lastRow, note);
       if (op.kind === 'bud') return append(op, [[toSerial(op.d), op.c, op.g, 'Set in the app']], "'Budget Log'", 'D', BLOG_FIRST, BLOG_LAST, BLOG_FIRST, note);
+      if (op.kind === 'score') return append(op, [[op.at0, M.creditUser || '', op.v]], "'Credit Log'", 'C', CRED_FIRST, CRED_LAST, CRED_FIRST, note);
+      if (op.kind === 'pol') {
+        const r = op.r, want = { 0: r.n, 1: r.ins, 2: r.type, 3: r.who, 4: r.no, 5: r.cover, 6: r.prem, 7: r.f, 9: r.a, 13: r.end ? toSerial(r.end) : '', 16: r.ben, 17: toSerial(r.start), 18: r.note };
+        const fits = g => Object.entries(want).every(([i, w]) => same([w], [g?.[i]])), mine = Object.keys(want), key = x => String(cell(x)).trim().toLowerCase();
+        const got = await read(`Policies!A${POL_FIRST}:S${POL_LAST}`), had = got.find(g => key(g[0]) === key(r.n));
+        if (had && fits(had)) return; // an earlier try got through
+        if (had) throw new ApiError('check', `The Policies tab already has “${r.n}”, so nothing was written.`);
+        let i = 0; while (i <= POL_LAST - POL_FIRST && got[i] && !mine.every(k => cell(got[i][k]) === '')) i++;
+        if (i > POL_LAST - POL_FIRST) throw new ApiError('full', 'All 30 rows in the Policies tab are used.');
+        // the grey columns hold formulas, so only the yellow cells are sent
+        const n = POL_FIRST + i; await write(mine.filter(k => want[k] !== '').map(k => ({ range: `Policies!${'ABCDEFGHIJKLMNOPQRS'[k]}${n}`, values: [[want[k]]] })));
+        if (!fits((await read(`Policies!A${n}:S${n}`))[0])) throw new ApiError('check', `Policies row ${n} didn’t save as expected. Check the workbook.`);
+        return;
+      }
       if (op.kind === 'bill') {
         const want = [op.r.n, 'Expense', op.r.c, op.r.a, '', op.r.g, 'Once', toSerial(op.r.d), '', 'Added in the app'];
         const got = await read(`Scheduled!A${SCHED_FIRST}:J${SCHED_LAST}`);
