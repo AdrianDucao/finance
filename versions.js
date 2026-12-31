@@ -1,7 +1,12 @@
 // Every version, newest first. The app and CHANGELOG.md both come from this list:
 // add an entry here, then run `npm run changelog`.
 export const VERSIONS = [
-  { v: '1.17', d: '2026-12-28', commit: '', what: [
+  { v: '1.18', d: '2026-12-31', commit: '', what: [
+    "Budgets set themselves. Each category's amount is learned from your last 6 full months of spending and updates every month.",
+    "One unusually big month doesn't raise a budget. Things you buy only some months get a small amount to set aside each month.",
+    "Budget: open a category to see the months behind its amount, set your own amount, or go back to automatic.",
+  ] },
+  { v: '1.17', d: '2026-12-28', commit: '1741b7b', what: [
     "Home shows what needs attention: bills due within 2 days, bills not marked as paid, and when your pool will go under your floor.",
   ] },
   { v: '1.16', d: '2026-12-28', commit: '65b7487', what: [

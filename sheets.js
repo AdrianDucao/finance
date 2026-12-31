@@ -1,5 +1,5 @@
 // Google sign-in and every call to the Sheets API.
-import { RANGES, toSerial, entry, differs, FIELDS, LEDGER_FIRST, LEDGER_LAST, SCHED_FIRST, SCHED_LAST, BLOG_FIRST, BLOG_LAST, POL_FIRST, POL_LAST, CRED_FIRST, CRED_LAST } from './model.js';
+import { AUTO_NOTE, RANGES, toSerial, entry, differs, FIELDS, LEDGER_FIRST, LEDGER_LAST, SCHED_FIRST, SCHED_LAST, BLOG_FIRST, BLOG_LAST, POL_FIRST, POL_LAST, CRED_FIRST, CRED_LAST } from './model.js';
 
 const API = 'https://sheets.googleapis.com/v4/spreadsheets/';
 const RW = 'https://www.googleapis.com/auth/spreadsheets', RO = RW + '.readonly';
@@ -120,7 +120,7 @@ export function client(id, token, link) {
     },
     async send(op, M, note) {
       if (op.kind === 'log') return append(op, op.rows.map(led), 'Ledger', 'I', LEDGER_FIRST, LEDGER_LAST, M.lastRow, note);
-      if (op.kind === 'bud') return append(op, [[toSerial(op.d), op.c, op.g, 'Set in the app']], "'Budget Log'", 'D', BLOG_FIRST, BLOG_LAST, BLOG_FIRST, note);
+      if (op.kind === 'bud') return append(op, [[toSerial(op.d), op.c, op.g, op.auto ? AUTO_NOTE : 'Set in the app']], "'Budget Log'", 'D', BLOG_FIRST, BLOG_LAST, BLOG_FIRST, note);
       if (op.kind === 'score') return append(op, [[op.at0, M.creditUser || '', op.v]], "'Credit Log'", 'C', CRED_FIRST, CRED_LAST, CRED_FIRST, note);
       if (op.kind === 'pol') {
         const r = op.r, want = { 0: r.n, 1: r.ins, 2: r.type, 3: r.who, 4: r.no, 5: r.cover, 6: r.prem, 7: r.f, 9: r.a, 13: r.end ? toSerial(r.end) : '', 16: r.ben, 17: toSerial(r.start), 18: r.note };
