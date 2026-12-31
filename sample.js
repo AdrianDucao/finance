@@ -48,7 +48,7 @@ export function sample(today) {
     ledger: led.map(r => [S(r.d), r.t, r.c, r.s, r.a, r.to, r.g, r.p, '']),
     sched: SCH.map(s => [s[0], s[1], s[2], s[3], s[4], s[5], 'Monthly', S(next(s[6], -13)), s[8] ? S(s[8]) : '', '', '', '', 20, 0, s[7] || '', '']),
     retired: SCH.map(s => [s[0]]), cal, hist: Object.entries(nws).map(([m, v]) => [S(X(m)), +m.slice(0, 4), ...Array(15).fill(''), v]),
-    blog: EXP.map(c => [S(open), c[0], c[2], '']), funds: [['Rainy day', '', 'Rainy Day Fund', 60000, ''], ['Beach trip', '', 'Beach Trip Fund', 30000, S(on(addMonths(ym, 6), 1))]],
+    blog: EXP.map(c => [S(open), c[0], c[2], 'Automatic']), funds: [['Rainy day', '', 'Rainy Day Fund', 60000, ''], ['Beach trip', '', 'Beach Trip Fund', 30000, S(on(addMonths(ym, 6), 1))]],
     wants: [[1, 'New laptop', 45000, 'Planned'], [2, 'Weekend trip', 8000, 'Saving for it']],
     pol: [['Policy'], ['Family Life Plan', 'Sample Life Insurance', 'Term life', 'Alex Sample', 'SL-000123', 300000, 1800, 'Annual', 1800, 'Blue Card', S(plus(today, 200)), 200, 'OK', S(plus(today, 199)), '', 1800, 'Sam Sample, 100%\n\nClaims: call the insurer within 30 days.', S(plus(today, -165)), 'Renews by itself each year.']], credit: [],
   };

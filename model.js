@@ -89,12 +89,14 @@ export function build(raw, today) {
   // entries that share a date. So a change made mid-month starts next month.
   const inEffect = by => {
     const last = {}, o = { ...M.budget };
-    for (const r of raw.blog || []) { const d = toIso(r[0]); if (d && d <= by && r[1] in o) { const l = last[r[1]]; if (!l || d > l.d) last[r[1]] = { d, v: [num(r[2])] }; else if (d === l.d) l.v.push(num(r[2])); } }
+    for (const r of raw.blog || []) { const d = toIso(r[0]); if (d && d <= by && r[1] in o) { const l = last[r[1]]; if (!l || d > l.d) last[r[1]] = { d, v: [num(r[2])], hand: byHand(d, r[3]) }; else if (d === l.d) { l.v.push(num(r[2])); l.hand = byHand(d, r[3]); } } }
     for (const c in last) o[c] = r2(last[c].v.reduce((t, v) => t + v, 0) / last[c].v.length);
     return [o, last];
   };
-  const [now] = inEffect(today.slice(0, 8) + '01'), [next, last] = inEffect('9999');
+  const hands = l => new Set(Object.keys(l).filter(c => l[c].hand));
+  const [now, was] = inEffect(today.slice(0, 8) + '01'), [next, last] = inEffect('9999');
   M.budget = now; M.budgetNext = next; M.budgetLast = Object.fromEntries(Object.entries(last).map(([c, l]) => [c, l.d]));
+  M.hand = hands(was); M.handNext = hands(last);
   M.ledger = [];
   (raw.ledger || []).forEach((r, i) => {
     if (r.some(x => x !== '' && x !== null && x !== undefined)) M.ledger.push({
@@ -222,6 +224,24 @@ export function everyday(M) {
   return { everyday: month, byCard, cashPlanned: drawn };
 }
 
+// Budgets are learned from the last 6 full months unless one was set by hand. A row in Budget Log counts as set
+// by hand from this date on; the ones before it are the typed budgets that learning replaced.
+const LEARN_SINCE = '2026-12-31';
+export const AUTO_NOTE = 'Automatic: learned in the app';
+const byHand = (d, note) => d >= LEARN_SINCE && !/^automatic/i.test(str(note));
+
+// What a category usually takes in a month, from its spending in the months before `ym` (oldest first in `v`).
+// Spent on in most of those months: the middle month, so one unusually big month doesn't raise the budget.
+// Spent on now and then: the average, which sets a little aside each month.
+// null = the Ledger has no full month before `ym` to learn from.
+export function learn(cat, c, ym, first, n = 6) {
+  const v = Array.from({ length: n }, (_, i) => addMonths(ym, i - n)).filter(m => m > first.slice(0, 7)).map(m => ({ m, g: cat(c, m) }));
+  if (!v.length) return null;
+  const s = v.map(x => x.g).sort((a, b) => a - b), k = s.length, usual = s.filter(x => x > 0).length > k / 2;
+  const g = usual ? (s[Math.floor((k - 1) / 2)] + s[Math.ceil((k - 1) / 2)]) / 2 : s.reduce((t, x) => t + x, 0) / k;
+  return { v, usual, g: Math.max(0, Math.ceil(r2(g) / 10) * 10) };
+}
+
 // Unpaid scheduled items that an entry on this date could settle through its Plan ref, nearest first.
 // Card bills aren't here: they are settled by transfers to the card.
 export const fits = (evs, d) => evs.filter(e => !e.op && e.k !== 'card' && days(d, e.d) <= e.w && days(e.d, d) <= e.late).sort((x, y) => Math.abs(days(d, x.d)) - Math.abs(days(d, y.d)));
@@ -242,7 +262,7 @@ export function billDue(M, card, d) {
 export function calc(M, queue) {
   const b = Object.fromEntries(M.accounts.map(a => [a.n, a.bal]));
   const policies = [...M.policies]; let score = M.score;
-  const ym = M.today.slice(0, 7), rows = [], budget = { ...M.budget }, budgetNext = { ...M.budgetNext }, cats = {}, over = {}, extra = [], done = new Set();
+  const ym = M.today.slice(0, 7), rows = [], budget = { ...M.budget }, budgetNext = { ...M.budgetNext }, hand = new Set(M.hand), handNext = new Set(M.handNext), learned = {}, cats = {}, over = {}, extra = [], done = new Set();
   let events = M.events, ahead = M.later;
   const plan = (r, k, op) => { for (const o of later([{ f: 'Once', t: 'Expense', first: r.d, last: '', row: 0, win: 30, ...r }], plus(M.today, -1), plus(addMonths(ym, LONGEST) + '-01', -1))) (o.d > M.calEnd ? far : extra).push({ ...planned(o, k), id: op.id + '|' + o.d, op: op.id }); }, far = [];
   const inc = {}, exp = {};
@@ -272,7 +292,12 @@ export function calc(M, queue) {
     if (op.kind === 'pol') policies.push({ n: op.r.n, cover: op.r.cover, prem: r2(op.r.prem * (PER_YEAR[op.r.f] || 0)), from: op.r.a, next: op.r.start > M.today ? op.r.start : '', op: op.id,
       ins: op.r.ins, type: op.r.type, who: op.r.who, no: op.r.no, pay: op.r.prem, f: op.r.f, flag: '', end: op.r.end, cash: 0, paid: 0, ben: op.r.ben, start: op.r.start, note: op.r.note });
     if (op.kind === 'score' && (!score || op.d >= score.d)) score = { v: op.v, d: op.d };
-    if (op.kind === 'bud') { budgetNext[op.c] = op.g; if (op.d <= ym + '-01') budget[op.c] = op.g; }
+    if (op.kind === 'bud') { const now = op.d <= ym + '-01', put = s => op.auto ? s.delete(op.c) : s.add(op.c); budgetNext[op.c] = op.g; put(handNext); if (now) { budget[op.c] = op.g; put(hand); } }
+  }
+  const cat = (c, m) => r2((M.byCat['Expense|' + c]?.[m] || 0) + (cats[c]?.[m] || 0));
+  for (const c of new Set([...M.expCats, ...Object.keys(M.byCat).filter(k => k.startsWith('Expense|')).map(k => k.slice(8))])) {
+    const l = c && learn(cat, c, ym, M.first); if (!l) continue;
+    learned[c] = l; if (!hand.has(c)) budget[c] = l.g; if (!handNext.has(c)) budgetNext[c] = l.g;
   }
   const pool = r2(M.accounts.reduce((s, a) => s + (a.pool ? b[a.n] : 0), 0));
   let p = pool;
@@ -281,11 +306,11 @@ export function calc(M, queue) {
   const all = evs.concat(ahead.concat(far).filter(e => e.g).sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : (y.g > 0) - (x.g > 0)).map(e => ({ ...e, after: p = r2(p + e.g) })));
   return {
     all, policies, score,
-    b, rows, over, budget, budgetNext, evs, pool, ym,
+    b, rows, over, budget, budgetNext, hand, handNext, learned, evs, pool, ym,
     nw: r2(M.accounts.reduce((s, a) => s + (a.cls === 'Ext' ? 0 : b[a.n]), 0)),
     inc: m => r2((M.inc[m] || 0) + (inc[m] || 0)),
     exp: m => r2((M.exp[m] || 0) + (exp[m] || 0)),
-    cat: (c, m) => r2((M.byCat['Expense|' + c]?.[m] || 0) + (cats[c]?.[m] || 0)),
+    cat,
   };
 }
 

@@ -2,7 +2,12 @@
 
 Newest first. Times are Manila. The code in brackets is the commit that holds each version. This file is made from `versions.js`.
 
-## 1.17 (2026-12-28)
+## 1.18 (2026-12-31)
+- Budgets set themselves. Each category's amount is learned from your last 6 full months of spending and updates every month.
+- One unusually big month doesn't raise a budget. Things you buy only some months get a small amount to set aside each month.
+- Budget: open a category to see the months behind its amount, set your own amount, or go back to automatic.
+
+## 1.17 (2026-12-28) [`1741b7b`](https://github.com/AdrianDucao/finance/tree/1741b7b)
 - Home shows what needs attention: bills due within 2 days, bills not marked as paid, and when your pool will go under your floor.
 
 ## 1.16 (2026-12-28) [`65b7487`](https://github.com/AdrianDucao/finance/tree/65b7487)
